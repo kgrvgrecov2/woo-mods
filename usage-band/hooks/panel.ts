@@ -169,8 +169,8 @@ function gauge(x: number, y: number, g: number, pct: number | undefined, elapsed
     const ux = (px - cx) / Math.hypot(px - cx, py - cy)
     const uy = (py - cy) / Math.hypot(px - cx, py - cy)
     const from = Math.hypot(px - cx, py - cy) - w / 2 - 2
-    const to = from - Math.max(3, Math.round(g * 0.12))
-    out.push(`<path class="tick" fill="none" stroke-width="${g >= 48 ? 2 : 1.5}" d="M${f(cx + ux * from)} ${f(cy + uy * from)}L${f(cx + ux * to)} ${f(cy + uy * to)}"/>`)
+    const to = from - Math.max(2.5, Math.round(g * 0.06))
+    out.push(`<path class="tick" fill="none" stroke-width="${g >= 48 ? 1.5 : 1.2}" d="M${f(cx + ux * from)} ${f(cy + uy * from)}L${f(cx + ux * to)} ${f(cy + uy * to)}"/>`)
   }
   if (elapsed !== undefined) {
     // 바늘: 가운데 축에서 칸 안쪽 가장자리까지, 끝이 가늘어지는 침
