@@ -23,7 +23,7 @@ function windowsPc(on: On, inbox: { text?: string } = {}) {
   on('fs.read', ($, e) => ({ value: JSON.stringify({ id: inboxId, text: inbox.text ?? '', at: NOW }) }))
   on('prompt.submit', ($, e) => {
     submitted.push(e.text)
-    return { value: undefined } as never
+    return { text: e.text } // 엔진 자리: 들어온 글을 그대로 받았다고 답한다({ text } 또는 { drop }만 받는다)
   })
   let inboxId = 1
   const post = (text: string) => {
