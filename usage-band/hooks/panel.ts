@@ -2,8 +2,10 @@
 //
 //   Claude    ┌[5시간]   3시간 5분 후┐ ┌[주간]  1일 13시간 후┐ ┌[Fable] 1일 13시간 후┐
 //   ctx 19%   └3% ■□□┆□□□  -35 여유┘ └77% ■■■■■┆□  적당 ┘ └100% ■■■■■┆■ +22 빠름┘
-//   Codex     ┌[주간]   4일 6시간 후┐
-//   39분 전   └40% ■■□┆□□□□□  적당 ┘
+//   Codex                            ┌[주간]   4일 6시간 후┐
+//   39분 전                          └40% ■■□┆□□□□□  적당 ┘
+//
+// 열은 줄끼리 같은 창을 위아래로 맞추고(Codex에 5시간 창이 없으면 그 자리는 비운다), 어느 줄도 수치가 없는 열은 뺀다.
 //
 // 클로 펫 카드처럼 도트 느낌으로 그린다: Neo둥근모 글꼴, 계단 모서리, 2px 테두리와 그림자, 칸 나뉜 막대.
 // 색으로 세 가지를 나눈다.
@@ -15,9 +17,11 @@
 // 데스크톱 앱의 회색 띠는 화면 배율 200%에서 안쪽이 약 745px이라 그 너비에 맞춘다.
 
 import { pctText, untilText, type BandRow, type Meter } from './format'
-import { NEODGM_WOFF2 } from './neodgm-font'
+import { ASCENT, DESCENT, EM, GLYPHS } from './neodgm-glyphs'
 
-const FONT = `'NeoDunggeunmo','Malgun Gothic','Apple SD Gothic Neo',monospace`
+// 글자는 Neo둥근모 윤곽 경로(neodgm-glyphs.ts)로 그린다: 앱은 이 SVG를 그림으로 그리는데, 그림 SVG에는
+// 글꼴(@font-face)을 넣을 수 없어서다. 경로가 없는 글자만 시스템 글꼴로 대신한다
+const FALLBACK_FONT = `'Malgun Gothic','Apple SD Gothic Neo',monospace`
 const SMALL = 12 // 이름표·남은 시간·페이스·이름 밑 글자
 const BIG = 16 // 퍼센트·이름(도트 글꼴의 원래 크기라 또렷하다)
 const TILE_H = 42
@@ -49,14 +53,49 @@ const levelColor = (pct: number) => (pct < 50 ? '#1f9d55' : pct < 80 ? '#e8890c'
 const HOUR = 3_600_000
 const windowOf = (m: Meter) => (m.label === '5시간' ? 5 * HOUR : 7 * 24 * HOUR)
 
-/** 글자 너비(px): Neo둥근모는 한글·기호 1em, 영문·숫자·공백 0.5em */
+/** 한 글자 폭(em): 글꼴의 폭, 경로가 없는 글자는 Neo둥근모처럼 영문·숫자 0.5em, 한글·기호 1em */
+const advanceOf = (ch: string) => {
+  const g = GLYPHS[ch]
+  return g ? g[0] / EM : (ch.codePointAt(0) ?? 0) < 0x80 ? 0.5 : 1
+}
+
+/** 글자 너비(px) */
 export function textWidth(s: string, size = SMALL): number {
   let w = 0
-  for (const ch of s) w += (ch.codePointAt(0) ?? 0) < 0x80 ? 0.5 : 1
+  for (const ch of s) w += advanceOf(ch)
   return Math.ceil(w * size)
 }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+const glyphId = (ch: string) => `g${(ch.codePointAt(0) ?? 0).toString(16)}`
+
+/** 글자 줄 하나를 경로로: (x, y)는 줄의 왼쪽(end면 오른쪽) 끝과 세로 가운데. 쓴 글자는 used에 모은다 */
+function glyphRun(
+  used: Set<string>,
+  x: number,
+  y: number,
+  s: string,
+  o: { size: number; cls?: string; fill?: string; anchor?: 'start' | 'end' },
+): string {
+  const k = o.size / EM
+  const left = o.anchor === 'end' ? x - textWidth(s, o.size) : x
+  // 세로 가운데(예전 dominant-baseline:central) → 기준선: em 상자의 가운데가 기준선 위 (ASCENT-DESCENT)/2
+  const base = y + ((ASCENT - DESCENT) / 2) * k
+  let pen = 0
+  const kids: string[] = []
+  for (const ch of s) {
+    if (GLYPHS[ch]) {
+      used.add(ch)
+      if (GLYPHS[ch][1]) kids.push(`<use href="#${glyphId(ch)}" x="${+pen.toFixed(3)}"/>`)
+    } else if (ch.trim()) {
+      kids.push(`<text x="${+pen.toFixed(3)}" y="0" font-size="${EM}">${esc(ch)}</text>`)
+    }
+    pen += advanceOf(ch) * EM
+  }
+  // aria-label: 경로로 그린 글자를 그대로 남겨 둔다(읽기 도구·시험이 찾는다)
+  const attrs = ` aria-label="${esc(s).replace(/"/g, '&quot;')}"${o.cls ? ` class="${o.cls}"` : ''}${o.fill ? ` fill="${o.fill}"` : ''}`
+  return `<g${attrs} transform="translate(${+left.toFixed(3)} ${+base.toFixed(3)}) scale(${k})">${kids.join('')}</g>`
+}
 
 /** 계단 모서리 사각형: 네 모서리를 도트 steps칸씩 깎는다 */
 function pixelRect(x: number, y: number, w: number, h: number, steps: number): string {
@@ -96,23 +135,33 @@ export function panelSvg(rows: BandRow[], now: number, width = WIDTH): { svg: st
   const nameW = Math.max(...rows.map(r => Math.max(textWidth(r.name, BIG), textWidth(subOf(r))))) + 14
   const tileW = Math.floor((width - nameW - TILE_GAP * (COLS - 1)) / COLS)
 
+  // 열 자리: 빈칸(undefined)도 자리를 지켜 줄끼리 같은 창이 위아래로 맞게 하고(Codex 주간은 Claude 주간 밑),
+  // 어느 줄도 수치가 없는 열(지금 받는 곳이 없는 5시간 창 등)은 통째로 뺀다
+  const n = Math.max(0, ...rows.map(r => r.meters.length))
+  const shown = Array.from({ length: n }, (_, c) => c)
+    .filter(c => rows.some(r => r.meters[c]?.pct !== undefined))
+    .slice(0, COLS)
+
   const parts: string[] = []
+  const used = new Set<string>() // 그린 글자: 경로를 <defs>에 한 번씩만 둔다
   let y = 0
   rows.forEach(r => {
-    const text = (tx: number, ty: number, s: string, cls: string, extra = '') =>
-      parts.push(`<text x="${tx}" y="${ty}"${cls ? ` class="${cls}"` : ''}${extra}>${esc(s)}</text>`)
+    /** 글자 줄: big은 퍼센트·이름 크기, end는 x가 오른쪽 끝 */
+    const text = (tx: number, ty: number, s: string, o: { cls?: string; fill?: string; big?: boolean; end?: boolean } = {}) =>
+      parts.push(glyphRun(used, tx, ty, s, { size: o.big ? BIG : SMALL, cls: o.cls, fill: o.fill, anchor: o.end ? 'end' : 'start' }))
     const prov = PROVIDER[r.name] ?? { cls: 'c', color: r.color }
     // 이름과 그 밑 작은 글자(메모가 있으면 메모, 아니면 컨텍스트)
-    text(0, y + 13, r.name, 'b', ` fill="${prov.color}"`)
+    text(0, y + 13, r.name, { big: true, fill: prov.color })
     if (r.note) {
-      text(0, y + 30, noteOf(r), 'mut')
+      text(0, y + 30, noteOf(r), { cls: 'mut' })
     } else if (r.tail) {
-      text(0, y + 30, 'ctx', 'mut')
-      text(textWidth('ctx '), y + 30, pctText(r.tail.pct), '', ` fill="${levelColor(r.tail.pct)}"`)
+      text(0, y + 30, 'ctx', { cls: 'mut' })
+      text(textWidth('ctx '), y + 30, pctText(r.tail.pct), { fill: levelColor(r.tail.pct) })
     }
 
-    const meters = r.meters.filter((m): m is Meter => m !== undefined).slice(0, COLS)
-    meters.forEach((m, i) => {
+    shown.forEach((c, i) => {
+      const m = r.meters[c]
+      if (!m) return // 이 줄에는 없는 창: 자리만 비워 둔다
       const x = nameW + i * (tileW + TILE_GAP)
       const edge = m.pct !== undefined && m.pct >= 80 ? 'h' : prov.cls
       // 타일: 그림자 → 테두리 → 바탕(2px 안쪽) 순으로 겹쳐 도트 테두리를 만든다
@@ -126,20 +175,20 @@ export function panelSvg(rows: BandRow[], now: number, width = WIDTH): { svg: st
       // 윗줄: 어느 창인지 이름표 · 남은 시간
       const bw = textWidth(m.label) + 10
       parts.push(`<path d="${pixelRect(x0 - 2, y + 5, bw, 14, 1)}" fill="${badgeColor(r.name, m.label)}"/>`)
-      text(x0 + 3, y + 12, m.label, 'w')
+      text(x0 + 3, y + 12, m.label, { cls: 'w' })
       if (m.pct !== undefined && m.resetsAtMs !== undefined && m.resetsAtMs > now) {
-        text(x1, y + 12, `${untilText(m.resetsAtMs - now)} 후`, 'mut', ' text-anchor="end"')
+        text(x1, y + 12, `${untilText(m.resetsAtMs - now)} 후`, { cls: 'mut', end: true })
       }
       // 아랫줄: 퍼센트 · 칸 막대(흐른 시간 눈금) · 페이스
       const ry = y + 30
       if (m.pct === undefined) {
-        text(x0, ry, '—', 'mut b')
+        text(x0, ry, '—', { cls: 'mut', big: true })
         return
       }
       const color = levelColor(m.pct)
       // 퍼센트는 윗줄 이름표와 같은 자리에서 시작하고, 막대가 남은 폭을 채운다
       const pct = pctText(m.pct)
-      text(x0 - 2, ry, pct, 'b', ` fill="${color}"`)
+      text(x0 - 2, ry, pct, { big: true, fill: color })
       const pace = paceOf(m, now)
       const paceW = pace ? textWidth(pace.text) + 8 : 0
       const bx0 = x0 - 2 + textWidth(pct, BIG) + 6
@@ -164,7 +213,7 @@ export function panelSvg(rows: BandRow[], now: number, width = WIDTH): { svg: st
         parts.push(`<rect class="tick" x="${tx - PX}" y="${by - 4}" width="${PX * 3}" height="${PX}"/>`)
         parts.push(`<rect class="tick" x="${tx - PX}" y="${by + BAR_H + 2}" width="${PX * 3}" height="${PX}"/>`)
       }
-      if (pace) text(x1, ry, pace.text, '', ` text-anchor="end" fill="${pace.color}"`)
+      if (pace) text(x1, ry, pace.text, { fill: pace.color, end: true })
     })
     y += TILE_H + ROW_GAP
   })
@@ -172,10 +221,9 @@ export function panelSvg(rows: BandRow[], now: number, width = WIDTH): { svg: st
   const total = Math.ceil(nameW + COLS * tileW + TILE_GAP * (COLS - 1))
 
   const style =
-    `@font-face{font-family:'NeoDunggeunmo';src:url(data:font/woff2;base64,${NEODGM_WOFF2}) format('woff2')}` +
     `svg{shape-rendering:crispEdges}` +
-    `text{font-family:${FONT};font-size:${SMALL}px;dominant-baseline:central}` +
-    `.b{font-size:${BIG}px}.w{fill:#ffffff}.mut{fill:#8a6a58}` +
+    `text{font-family:${FALLBACK_FONT}}` +
+    `.w{fill:#ffffff}.mut{fill:#8a6a58}` +
     `.cf{fill:#fff6ef}.cl{fill:#d97757}.cs{fill:#ecc3ae}` +
     `.xf{fill:#eff4ff}.xl{fill:#3b6fe0}.xs{fill:#b9cbf5}` +
     `.hl{fill:#e5484d}.hs{fill:#f2b0b2}` +
@@ -183,6 +231,7 @@ export function panelSvg(rows: BandRow[], now: number, width = WIDTH): { svg: st
     `@media (prefers-color-scheme:dark){.mut{fill:#cdb6a6}` +
     `.cf{fill:#3a2a23}.cs{fill:#1c1310}.xf{fill:#1f2740}.xl{fill:#6b93ff}.xs{fill:#0f1528}.hs{fill:#2a1213}` +
     `.trk{fill:#f2e6dc;fill-opacity:.22}.tick{fill:#fff2e6}}`
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${total}" height="${height}" viewBox="0 0 ${total} ${height}"><style>${style}</style>${parts.join('')}</svg>`
+  const defs = [...used].filter(ch => GLYPHS[ch]?.[1]).map(ch => `<path id="${glyphId(ch)}" d="${GLYPHS[ch]?.[1]}"/>`).join('')
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${total}" height="${height}" viewBox="0 0 ${total} ${height}"><style>${style}</style><defs>${defs}</defs>${parts.join('')}</svg>`
   return { svg, width: total, height }
 }

@@ -40,4 +40,4 @@ jobs:
           claude plugin test ./usage-band
           claude plugin test ./pocket-pet
       - name: Python syntax
-        run: python3 -m py_compile tools/sync_mods.py pocket-pet/desktop/clo_pet.pyw pocket-pet/tools/make-frames.py
+        run: python3 -m py_compile tools/sync_mods.py tools/make_glyphs.py pocket-pet/desktop/clo_pet.pyw pocket-pet/tools/make-frames.py
