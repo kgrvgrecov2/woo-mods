@@ -161,15 +161,16 @@ function gauge(x: number, y: number, g: number, pct: number | undefined, elapsed
     out.push(
       `<path d="${d}" pathLength="100" fill="none" class="s${color}" stroke-width="${w}" stroke-dasharray="${Array(lit).fill(dash).join(' ')} 0 100" stroke-dashoffset="${-gap / 2}"/>`,
     )
-  // 눈금: 12·3·6·9시 자리에 짧은 점
+  // 눈금: 12·3·6·9시 자리에 칸 안쪽에서 가운데로 짧은 선
   const cx = x + g / 2
   const cy = y + g / 2
   for (const t of [0, 0.25, 0.5, 0.75]) {
     const [px, py] = pointOn(t, x + i, y + i, s, r)
     const ux = (px - cx) / Math.hypot(px - cx, py - cy)
     const uy = (py - cy) / Math.hypot(px - cx, py - cy)
-    const at = Math.hypot(px - cx, py - cy) - w / 2 - 3.5
-    out.push(`<rect class="tick" x="${f(cx + ux * at - 1)}" y="${f(cy + uy * at - 1)}" width="2" height="2"/>`)
+    const from = Math.hypot(px - cx, py - cy) - w / 2 - 2
+    const to = from - Math.max(3, Math.round(g * 0.12))
+    out.push(`<path class="tick" fill="none" stroke-width="${g >= 48 ? 2 : 1.5}" d="M${f(cx + ux * from)} ${f(cy + uy * from)}L${f(cx + ux * to)} ${f(cy + uy * to)}"/>`)
   }
   if (elapsed !== undefined) {
     // 바늘: 가운데 축에서 칸 안쪽 가장자리까지, 끝이 가늘어지는 침
@@ -258,11 +259,11 @@ export function panelSvg(rows: BandRow[], now: number, width = WIDTH): { svg: st
     `text{font-family:${FALLBACK_FONT}}` +
     `.ink{fill:#2b2420}.mut,.icoF{fill:#7a7066}.faint{fill:#a8a096}.cl{fill:#d0643c}.cx{fill:#3a68c8}.warn{fill:#c8800c}.hi{fill:#cc3f33}.ok{fill:#3f7d4e}` +
     `.trk{stroke:#2b2420;stroke-opacity:.12}.scl{stroke:#d0643c}.scx{stroke:#3a68c8}.swarn{stroke:#c8800c}.shi{stroke:#cc3f33}` +
-    `.nd{fill:#1a1410}.tick{fill:#2b2420;fill-opacity:.3}.ln{stroke:#2b2420;stroke-opacity:.12;stroke-width:1}` +
+    `.nd{fill:#1a1410}.tick{stroke:#2b2420;stroke-opacity:.35}.ln{stroke:#2b2420;stroke-opacity:.12;stroke-width:1}` +
     `@media (prefers-color-scheme:dark){.ink{fill:#f3ead8}.mut,.icoF{fill:#a89f8e}.faint{fill:#76705f}` +
     `.cl{fill:#e8875f}.cx{fill:#6fa3f0}.warn{fill:#f0b040}.hi{fill:#f07060}.ok{fill:#7fbf8e}` +
     `.trk{stroke:#f3ead8;stroke-opacity:.14}.scl{stroke:#e8875f}.scx{stroke:#6fa3f0}.swarn{stroke:#f0b040}.shi{stroke:#f07060}` +
-    `.nd{fill:#fff6e6}.tick{fill:#f3ead8}.ln{stroke:#f3ead8}}`
+    `.nd{fill:#fff6e6}.tick{stroke:#f3ead8;stroke-opacity:.4}.ln{stroke:#f3ead8}}`
   const defs = [...used].map(ch => `<path id="${glyphId(ch)}" d="${GLYPHS[ch]?.[1]}"/>`).join('')
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${total}" height="${HEIGHT}" viewBox="0 0 ${total} ${HEIGHT}"><style>${style}</style><defs>${defs}</defs>${parts.join('')}</svg>`
   return { svg, width: total, height: HEIGHT }
