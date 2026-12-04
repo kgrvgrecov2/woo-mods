@@ -407,7 +407,7 @@ export const register: Register = (on, options) => {
         const { svg, width, height } = panelSvg(rows, now)
         drawn = { width, height, length: svg.length }
         // 그림으로 그린다: 앱은 글꼴(@font-face·data:)이 든 SVG를 그림으로 받지 않고 alt 글자만 보여 주므로
-        // 패널은 시스템 글꼴만 쓴다(panel.ts). 그래서 편집기(늘 그림으로 그림)에서도 같은 모양이다
+        // 패널은 글자를 Neo둥근모 경로로 그린다(panel.ts). 그래서 편집기(늘 그림으로 그림)에서도 같은 모양이다
         mine = <Svg source={svg} alt={alt} width={width} height={height} />
       } catch (err) {
         // 그림을 못 만들면 띠가 비지 않게 한 줄로 대신 보여 준다
