@@ -96,9 +96,9 @@ describe('codex rollout parsing', () => {
   test('desktop panel: Codex weekly sits under Claude weekly; a column no row has a figure for is dropped', () => {
     const now = Date.parse('2026-12-04T00:00:00Z')
     const week = now + 3 * 86400_000
-    // 이름표(<text x="…" y="…" class="lab mut">7D</text>)의 x. 5시간 창은 5H, 주간은 7D로 그린다
+    // 이름표 글자 줄(<g aria-label="7D" class="lab mut" transform="translate(x …)">)의 x. 5시간 창은 5H, 주간은 7D
     const badgeX = (svg: string, label: string) =>
-      [...svg.matchAll(new RegExp(`<text x="([\\d.]+)" y="[\\d.]+" class="lab mut">${label}<`, 'g'))].map(m => Number(m[1]))
+      [...svg.matchAll(new RegExp(`<g aria-label="${label}" class="lab mut" transform="translate\\(([\\d.]+) `, 'g'))].map(m => Number(m[1]))
     const codex: BandRow = { name: 'Codex', color: '#3b6fe0', meters: [undefined, { label: '주간', pct: 40, resetsAtMs: week }] }
 
     // Claude에 5시간 수치가 있으면 그 열을 그리고, Codex 주간은 둘째 열(Claude 주간 밑)에 놓인다
@@ -244,7 +244,7 @@ describe('the band', () => {
     expect(desktop).not.toContain('@font-face')
     expect(desktop).not.toContain('data:')
     expect(desktop).not.toContain('base64')
-    expect(desktop).toContain('Cascadia Mono')
+    expect(desktop).toContain('<use href=\\"#mono')
   })
 
   test('the terminal lines up both rows column by column', async ($, on) => {
@@ -272,7 +272,7 @@ describe('the band', () => {
     await $.session.start({ surface: 'desktop', isInteractive: true, cwd: 'C:\\work' })
     for (let i = 0; i < 30 && !allOf(await $.ui.render(BAND('desktop'))).includes('Fable'); i++) await clock.settle()
     const desktop = allOf(await $.ui.render(BAND('desktop')))
-    expect(desktop).toContain('>FABLE 7D<')
+    expect(desktop).toContain('aria-label=\\"FABLE 7D\\"')
     expect(desktop).toContain('100%')
     // 5시간·주간은 더 최근인 엔진 값(캐시는 30초 전)
     expect(desktop).toContain('42%')
@@ -288,7 +288,7 @@ describe('the band', () => {
     await $.session.start({ surface: 'desktop', isInteractive: true, cwd: 'C:\\work' })
     for (let i = 0; i < 30 && !allOf(await $.ui.render(BAND('desktop'))).includes('Fable'); i++) await clock.settle()
     const desktop = allOf(await $.ui.render(BAND('desktop')))
-    expect(desktop).toContain('>FABLE 7D<')
+    expect(desktop).toContain('aria-label=\\"FABLE 7D\\"')
     expect(desktop).toContain('100%')
     // the official usage endpoint, with the credential handle (never the token) and the OAuth beta header
     expect(api.first?.url).toBe('https://api.anthropic.com/api/oauth/usage')
@@ -308,7 +308,7 @@ describe('the band', () => {
     for (let i = 0; i < 30 && !allOf(await $.ui.render(BAND('desktop'))).includes('Fable'); i++) await clock.settle()
     // the cache file stands in: Fable from it, 5시간·주간 from the engine
     let desktop = allOf(await $.ui.render(BAND('desktop')))
-    expect(desktop).toContain('>FABLE 7D<')
+    expect(desktop).toContain('aria-label=\\"FABLE 7D\\"')
     expect(desktop).toContain('100%')
     expect(desktop).toContain('42%')
     expect(api.calls).toBe(1)
@@ -337,7 +337,7 @@ describe('the band', () => {
     await clock.settle()
     for (let i = 0; i < 30 && !allOf(await $.ui.render(BAND('desktop'))).includes('Fable'); i++) await clock.settle()
     const desktop = allOf(await $.ui.render(BAND('desktop')))
-    expect(desktop).toContain('>FABLE 7D<')
+    expect(desktop).toContain('aria-label=\\"FABLE 7D\\"')
     expect(desktop).toContain('55%')
     expect(api.calls).toBe(0)
     // a minute on, the shared figure is old and this session asks the API itself
