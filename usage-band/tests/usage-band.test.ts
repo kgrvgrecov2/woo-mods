@@ -93,26 +93,27 @@ describe('codex rollout parsing', () => {
     expect(untilText(3 * 86400_000 + 4 * 3600_000)).toBe('3일 4시간')
   })
 
-  test('desktop panel: Codex weekly sits under Claude weekly; a column no row has a figure for is dropped', () => {
+  test('desktop panel: one tile per limit with a figure, named "Claude 주간"; context comes last and goes first when tiles run out', () => {
     const now = Date.parse('2026-12-04T00:00:00Z')
     const week = now + 3 * 86400_000
-    // 이름표 글자 줄(<g aria-label="7D" class="lab mut" transform="translate(x …)">)의 x. 5시간 창은 5H, 주간은 7D
-    const badgeX = (svg: string, label: string) =>
-      [...svg.matchAll(new RegExp(`<g aria-label="${label}" class="lab mut" transform="translate\\(([\\d.]+) `, 'g'))].map(m => Number(m[1]))
+    // 타일 이름(<g aria-label="Claude 주간">)을 그린 차례대로
+    const tiles = (svg: string) => [...svg.matchAll(/<g aria-label="([^"]+)"><g /g)].map(m => m[1])
     const codex: BandRow = { name: 'Codex', color: '#3b6fe0', meters: [undefined, { label: '주간', pct: 40, resetsAtMs: week }] }
+    const claude = (five?: number): BandRow => ({
+      name: 'Claude',
+      color: '#d97757',
+      meters: [{ label: '5시간', pct: five, resetsAtMs: now + 3600_000 }, { label: '주간', pct: 61, resetsAtMs: week }, { label: 'Fable', pct: 91, resetsAtMs: week }],
+      tail: { label: '컨텍스트', pct: 19 },
+    })
 
-    // Claude에 5시간 수치가 있으면 그 열을 그리고, Codex 주간은 둘째 열(Claude 주간 밑)에 놓인다
-    const withFive = panelSvg([{ name: 'Claude', color: '#d97757', meters: [{ label: '5시간', pct: 30, resetsAtMs: now + 3600_000 }, { label: '주간', pct: 61, resetsAtMs: week }] }, codex], now).svg
-    const [claudeWeek, codexWeek] = badgeX(withFive, '7D')
-    expect(codexWeek).toBe(claudeWeek)
-    expect(badgeX(withFive, '5H').length).toBe(1)
-
-    // 어느 줄에도 5시간 수치가 없으면 "—" 타일 대신 그 열을 빼고, 주간끼리 첫 열에서 맞춘다
-    const noFive = panelSvg([{ name: 'Claude', color: '#d97757', meters: [{ label: '5시간' }, { label: '주간', pct: 61, resetsAtMs: week }] }, codex], now).svg
-    expect(badgeX(noFive, '5H')).toEqual([])
-    const [a, b] = badgeX(noFive, '7D')
-    expect(b).toBe(a)
-    expect(a).toBeLessThan(claudeWeek ?? 0)
+    // 5시간 수치가 없으면 그 타일을 만들지 않고, 컨텍스트는 한도 타일 뒤에 온다
+    expect(tiles(panelSvg([claude(), codex], now).svg)).toEqual(['Claude 주간', 'Claude Fable', 'Codex 주간', 'Claude 컨텍스트'])
+    expect(tiles(panelSvg([claude(30), codex], now).svg)).toEqual(['Claude 5시간', 'Claude 주간', 'Claude Fable', 'Codex 주간', 'Claude 컨텍스트'])
+    // 한도가 다섯을 넘기면 컨텍스트를 뺀다
+    const codexBoth: BandRow = { ...codex, meters: [{ label: '5시간', pct: 12, resetsAtMs: now + 3600_000 }, codex.meters[1]] }
+    expect(tiles(panelSvg([claude(30), codexBoth], now).svg)).toEqual(['Claude 5시간', 'Claude 주간', 'Claude Fable', 'Codex 5시간', 'Codex 주간'])
+    // 모든 타일이 띠 너비 안에 든다
+    expect(panelSvg([claude(30), codexBoth], now).width).toBeLessThanOrEqual(740)
   })
 })
 
@@ -231,20 +232,20 @@ describe('the band', () => {
       const text = surface === 'terminal' ? textOf(await $.ui.render(BAND(surface))) : allOf(await $.ui.render(BAND(surface)))
       expect(text).toContain('Claude')
       expect(text).toContain('42%')
-      expect(text).toContain(surface === 'terminal' ? '2시간 13분' : '2h 13m')
-      expect(text).toContain(surface === 'terminal' ? '컨텍스트' : 'ctx')
+      expect(text).toContain('2시간 13분')
+      expect(text).toContain('컨텍스트')
       expect(text).toContain('35%')
       expect(text).toContain('Codex')
       expect(text).toContain('12%')
       expect(text).toContain('30%')
       expect(text).toContain(surface === 'terminal' ? '3분 전 기록' : '3분 전')
     }
-    // 앱은 글꼴(@font-face)·data:·base64가 든 SVG를 그림으로 그리지 않고 alt 글자만 보여 준다: 시스템 글꼴만 쓴다
+    // 앱은 글꼴(@font-face)·data:·base64가 든 SVG를 그림으로 그리지 않고 alt 글자만 보여 준다: 글자는 Neo둥근모 경로로 그린다
     const desktop = allOf(await $.ui.render(BAND('desktop')))
     expect(desktop).not.toContain('@font-face')
     expect(desktop).not.toContain('data:')
     expect(desktop).not.toContain('base64')
-    expect(desktop).toContain('<use href=\\"#mono')
+    expect(desktop).toContain('<use href=\\"#g')
   })
 
   test('the terminal lines up both rows column by column', async ($, on) => {
@@ -272,7 +273,7 @@ describe('the band', () => {
     await $.session.start({ surface: 'desktop', isInteractive: true, cwd: 'C:\\work' })
     for (let i = 0; i < 30 && !allOf(await $.ui.render(BAND('desktop'))).includes('Fable'); i++) await clock.settle()
     const desktop = allOf(await $.ui.render(BAND('desktop')))
-    expect(desktop).toContain('aria-label=\\"FABLE 7D\\"')
+    expect(desktop).toContain('aria-label=\\"Claude Fable\\"')
     expect(desktop).toContain('100%')
     // 5시간·주간은 더 최근인 엔진 값(캐시는 30초 전)
     expect(desktop).toContain('42%')
@@ -288,7 +289,7 @@ describe('the band', () => {
     await $.session.start({ surface: 'desktop', isInteractive: true, cwd: 'C:\\work' })
     for (let i = 0; i < 30 && !allOf(await $.ui.render(BAND('desktop'))).includes('Fable'); i++) await clock.settle()
     const desktop = allOf(await $.ui.render(BAND('desktop')))
-    expect(desktop).toContain('aria-label=\\"FABLE 7D\\"')
+    expect(desktop).toContain('aria-label=\\"Claude Fable\\"')
     expect(desktop).toContain('100%')
     // the official usage endpoint, with the credential handle (never the token) and the OAuth beta header
     expect(api.first?.url).toBe('https://api.anthropic.com/api/oauth/usage')
@@ -308,7 +309,7 @@ describe('the band', () => {
     for (let i = 0; i < 30 && !allOf(await $.ui.render(BAND('desktop'))).includes('Fable'); i++) await clock.settle()
     // the cache file stands in: Fable from it, 5시간·주간 from the engine
     let desktop = allOf(await $.ui.render(BAND('desktop')))
-    expect(desktop).toContain('aria-label=\\"FABLE 7D\\"')
+    expect(desktop).toContain('aria-label=\\"Claude Fable\\"')
     expect(desktop).toContain('100%')
     expect(desktop).toContain('42%')
     expect(api.calls).toBe(1)
@@ -326,7 +327,8 @@ describe('the band', () => {
     })
     desktop = allOf(await $.ui.render(BAND('desktop')))
     expect(desktop).toContain('44%')
-    expect(desktop).toContain('Fable 16분 전 · API 429')
+    // 패널은 "Fable …" 메모를 Claude Fable 타일에 붙인다(앞의 한도 이름은 떼고)
+    expect(desktop).toMatch(/aria-label=\\"16분 전 · A[^"]*\\"/)
   })
 
   test('a fresh API figure another session stored is used instead of a new request', async ($, on) => {
@@ -337,7 +339,7 @@ describe('the band', () => {
     await clock.settle()
     for (let i = 0; i < 30 && !allOf(await $.ui.render(BAND('desktop'))).includes('Fable'); i++) await clock.settle()
     const desktop = allOf(await $.ui.render(BAND('desktop')))
-    expect(desktop).toContain('aria-label=\\"FABLE 7D\\"')
+    expect(desktop).toContain('aria-label=\\"Claude Fable\\"')
     expect(desktop).toContain('55%')
     expect(api.calls).toBe(0)
     // a minute on, the shared figure is old and this session asks the API itself
