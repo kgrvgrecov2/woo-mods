@@ -1,17 +1,19 @@
-// 데스크톱 앱용 사용량 패널: 회색 띠 안에 공급자마다 한 줄씩 그린 SVG 한 장.
+// 데스크톱 앱용 사용량 패널: 회색 띠 안에 한도마다 타일 하나씩 가로로 늘어놓은 SVG 한 장.
 //
-//   ■ Claude  컨텍스트 │ ⬚ 5시간 30%      │ ⬚ 주간 61%       │ ⬚ Fable 주간 91%
-//                 19% │   ↻ 2시간 13분   │   ↻ 3일 22시간   │   ↻ 3일 22시간
-//   ──────────────────┼──────────────────┼──────────────────┼──────────────────
-//   ■ Codex    39분 전 │                  │ ⬚ 주간 0%        │
-//                     │                  │   ↻ 7일          │
+//   ┌──────┐ Claude 주간    │ ┌──────┐ Claude Fable   │ ┌──────┐ Claude 컨텍스트 │ ┌──────┐ Codex 주간
+//   │  ╲   │ 61%            │ │  ╲   │ 91%            │ │      │ 19%             │ │ │    │ 0%
+//   │   ●  │ ↻ 3일 22시간   │ │   ●  │ ↻ 3일 22시간   │ │      │ 이 대화         │ │ ●    │ ↻ 7일
+//   └──────┘ +17 빠름       │ └──────┘ +47 빠름       │ └──────┘                 │ └──────┘ 39분 전 기록
 //
-// ⬚는 둥근 정사각형 게이지: 위쪽 가운데에서 시계 방향으로 20칸이 LED처럼 찬다. 가운데 바늘은 계기판 침처럼
-// "지금까지 흐른 시간"(5시간 창은 5시간, 주간은 7일 기준)을 가리킨다. 찬 칸이 바늘보다 앞서면 빨리 쓰는 중이다.
+// 게이지는 둥근 정사각형: 위쪽 가운데에서 시계 방향으로 칸이 LED처럼 찬다. 가운데 바늘은 계기판 침처럼 "지금까지
+// 흐른 시간"(5시간 창은 5시간, 주간은 7일 기준)을 가리킨다. 찬 칸이 바늘보다 앞서면 빨리 쓰는 중이다.
+// 오른쪽 네 줄: 누구의 어느 한도인지 · 퍼센트 · 다시 차는 때까지 · 페이스(쓴 양 - 흐른 시간). 메모(옛 기록·못 받는
+// 까닭)가 있으면 페이스 자리에 쓴다. 메모는 뭔가 어긋났을 때만 생기므로 먼저 보여야 한다.
 // 색으로 나누는 것:
-//   · 누구 한도인지: 이름 앞 네모와 게이지(Claude 클레이, Codex 코발트)
+//   · 누구 한도인지: 이름(Claude 클레이, Codex 코발트)과 게이지
 //   · 얼마나 썼는지: 60% 이상 주황, 80% 이상 빨강(퍼센트와 게이지 모두)
-// 열은 줄끼리 같은 창을 위아래로 맞추고(Codex에 5시간 창이 없으면 그 자리는 비운다), 어느 줄도 수치가 없는 열은 뺀다.
+//   · 페이스: 5 넘게 앞서면 주황, 5 넘게 뒤지면 초록
+// 수치가 없는 한도(Codex에 5시간 창이 없을 때 등)는 타일을 만들지 않는다.
 //
 // 글꼴은 Neo둥근모(도트). 앱은 이 SVG를 그림으로 그리는데 그림 SVG에는 글꼴(@font-face)을 넣을 수 없어서, 글자를
 // 윤곽 경로(neodgm-glyphs.ts, tools/make_glyphs.py)로 그린다. 그래서 어느 PC에서나 같은 모양이고 너비도 정확히 잰다.
@@ -21,21 +23,19 @@ import { pctText, untilText, type BandRow, type Meter } from './format'
 import { ASCENT, DESCENT, EM, GLYPHS } from './neodgm-glyphs'
 
 const FALLBACK_FONT = `'Malgun Gothic','Apple SD Gothic Neo','Noto Sans KR',sans-serif`
-const ROW_H = 36
-const PAD_X = 10
-const G = 26 // 게이지 한 변
-const G_W = 4 // 게이지 칸 두께
-const G_R = 7 // 게이지 모서리 반지름(칸 가운데 선 기준)
-const G_SEGS = 20
-const DOT = 8
-const COLS = 3
+export const HEIGHT = 72
+const PAD_X = 7
+const GAP = 8 // 게이지와 글자 사이
+const G_MAX = 60 // 게이지 한 변(타일이 좁으면 준다)
+const G_SEGS = 24
+const MAX_TILES = 5
 export const WIDTH = 740
 
-/** 글자 크기(px): 이름은 도트 하나가 1px인 16, 나머지는 12 */
-const SIZE = { name: 16, lab: 12 } as const
+/** 글자 크기(px): 퍼센트는 도트 하나가 1px인 16, 나머지는 12 */
+const SIZE = { big: 16, lab: 12 } as const
 type Kind = keyof typeof SIZE
 
-/** 누구 한도인지: 게이지·네모 색 클래스 */
+/** 누구 한도인지: 게이지·이름 색 클래스 */
 const PROVIDER: Record<string, string> = { Claude: 'cl', Codex: 'cx' }
 
 /** 얼마나 썼는지: 퍼센트·게이지 색 클래스(낮으면 공급자 색) */
@@ -44,10 +44,8 @@ const levelOf = (pct: number) => (pct >= 80 ? 'hi' : pct >= 60 ? 'warn' : '')
 const HOUR = 3_600_000
 const windowOf = (m: Meter) => (m.label === '5시간' ? 5 * HOUR : 7 * 24 * HOUR)
 
-/** 이름표: 5시간 · 주간 · Fable 주간(모델별 주간) */
-export function labelOf(m: Meter): string {
-  return m.label === '5시간' || m.label === '주간' ? m.label : `${m.label} 주간`
-}
+/** 타일 이름의 뒷부분: 5시간 · 주간 · Fable(모델별 주간) */
+export const labelOf = (m: Meter): string => m.label
 
 /** 한 글자 폭(em): 경로가 있으면 그 폭, 없으면 ASCII 0.5em, 그 밖 1em(시스템 글꼴 어림) */
 const advanceOf = (ch: string) => {
@@ -62,14 +60,21 @@ export function textWidth(s: string, kind: Kind = 'lab'): number {
   return Math.ceil(w * SIZE[kind])
 }
 
+/** 너비 안에 들도록 뒤를 자르고 …를 붙인다 */
+function fit(s: string, max: number, kind: Kind = 'lab'): string {
+  if (textWidth(s, kind) <= max) return s
+  const chars = [...s]
+  while (chars.length > 1 && textWidth(chars.join('') + '…', kind) > max) chars.pop()
+  return chars.join('').trimEnd() + '…'
+}
+
 const glyphId = (ch: string) => `g${(ch.codePointAt(0) ?? 0).toString(16)}`
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const f = (n: number) => +n.toFixed(2)
 
-/** 글자 줄 하나를 경로로: (x, y)는 줄의 왼쪽(end면 오른쪽) 끝과 세로 가운데. 쓴 글자는 used에 모은다 */
-function glyphRun(used: Set<string>, kind: Kind, x: number, y: number, s: string, cls: string, end: boolean): string {
+/** 글자 줄 하나를 경로로: (x, y)는 줄의 왼쪽 끝과 세로 가운데. 쓴 글자는 used에 모은다 */
+function glyphRun(used: Set<string>, kind: Kind, x: number, y: number, s: string, cls: string): string {
   const k = SIZE[kind] / EM
-  const left = end ? x - textWidth(s, kind) : x
   // 세로 가운데 → 기준선: 글꼴 높이(ascent+descent)의 가운데가 기준선 위 (ascent-descent)/2
   const base = y + ((ASCENT - DESCENT) / 2) * k
   let pen = 0
@@ -87,7 +92,7 @@ function glyphRun(used: Set<string>, kind: Kind, x: number, y: number, s: string
     pen += advanceOf(ch) * EM
   }
   // aria-label: 경로로 그린 글자를 그대로 남겨 둔다(읽기 도구·시험이 찾는다)
-  return `<g aria-label="${esc(s).replace(/"/g, '&quot;')}" class="${cls}" transform="translate(${f(left)} ${f(base)}) scale(${f(k)})">${kids.join('')}</g>`
+  return `<g aria-label="${esc(s).replace(/"/g, '&quot;')}" class="${cls}" transform="translate(${f(x)} ${f(base)}) scale(${f(k)})">${kids.join('')}</g>`
 }
 
 /** 다시 차는 때 아이콘(↻): 도트로 찍은 8px 화살표, 왼쪽 끝이 x */
@@ -98,6 +103,16 @@ const resetIcon = (x: number, y: number) =>
 export function elapsedPct(m: Meter, now: number): number | undefined {
   if (m.resetsAtMs === undefined || m.resetsAtMs <= now) return undefined
   return Math.max(0, Math.min(100, (1 - (m.resetsAtMs - now) / windowOf(m)) * 100))
+}
+
+/** 페이스: 쓴 양 - 흐른 시간. 5 넘게 앞서면 "+N 빠름"(주황), 5 넘게 뒤지면 "-N 여유"(초록), 그 안이면 "적정" */
+export function paceOf(m: Meter, now: number): { delta: number; text: string; cls: string } | undefined {
+  const e = elapsedPct(m, now)
+  if (m.pct === undefined || e === undefined) return undefined
+  const delta = Math.round(m.pct - e)
+  if (delta > 5) return { delta, text: `+${delta} 빠름`, cls: 'warn' }
+  if (delta < -5) return { delta, text: `${delta} 여유`, cls: 'ok' }
+  return { delta, text: '적정', cls: 'mut' }
 }
 
 /** 둥근 정사각형(왼쪽 위 x0·y0, 한 변 s, 모서리 r)의 가운데 선 경로: 위쪽 가운데에서 시계 방향 */
@@ -130,123 +145,125 @@ function pointOn(t: number, x0: number, y0: number, s: number, r: number): [numb
   return [x0 + s / 2, y0]
 }
 
-/** 게이지 하나: (x, y)는 왼쪽 위. 칸 20개가 시계 방향으로 차고, 바늘이 흐른 시간을 가리킨다 */
-function gauge(x: number, y: number, pct: number | undefined, elapsed: number | undefined, color: string): string {
-  const i = G_W / 2
-  const s = G - G_W
-  const d = squarePath(x + i, y + i, s, G_R)
+/** 게이지 하나: (x, y)는 왼쪽 위, g는 한 변. 칸이 시계 방향으로 차고, 바늘이 흐른 시간을 가리킨다 */
+function gauge(x: number, y: number, g: number, pct: number | undefined, elapsed: number | undefined, color: string): string {
+  const w = Math.max(4, Math.round(g / 10)) // 칸 두께
+  const r = Math.round(g * 0.24) // 모서리(칸 가운데 선 기준)
+  const i = w / 2
+  const s = g - w
+  const d = squarePath(x + i, y + i, s, r)
   const seg = 100 / G_SEGS
-  const gap = 1.8
+  const gap = 1.4
   const dash = `${f(seg - gap)} ${gap}`
-  const out = [`<path d="${d}" pathLength="100" fill="none" class="trk" stroke-width="${G_W}" stroke-dasharray="${dash}" stroke-dashoffset="${-gap / 2}"/>`]
+  const out = [`<path d="${d}" pathLength="100" fill="none" class="trk" stroke-width="${w}" stroke-dasharray="${dash}" stroke-dashoffset="${-gap / 2}"/>`]
   const lit = pct === undefined || pct <= 0 ? 0 : Math.max(1, Math.round((Math.min(100, pct) / 100) * G_SEGS))
   if (lit > 0)
     out.push(
-      `<path d="${d}" pathLength="100" fill="none" class="s${color}" stroke-width="${G_W}" stroke-dasharray="${Array(lit).fill(dash).join(' ')} 0 100" stroke-dashoffset="${-gap / 2}"/>`,
+      `<path d="${d}" pathLength="100" fill="none" class="s${color}" stroke-width="${w}" stroke-dasharray="${Array(lit).fill(dash).join(' ')} 0 100" stroke-dashoffset="${-gap / 2}"/>`,
     )
+  // 눈금: 12·3·6·9시 자리에 짧은 점
+  const cx = x + g / 2
+  const cy = y + g / 2
+  for (const t of [0, 0.25, 0.5, 0.75]) {
+    const [px, py] = pointOn(t, x + i, y + i, s, r)
+    const ux = (px - cx) / Math.hypot(px - cx, py - cy)
+    const uy = (py - cy) / Math.hypot(px - cx, py - cy)
+    const at = Math.hypot(px - cx, py - cy) - w / 2 - 3.5
+    out.push(`<rect class="tick" x="${f(cx + ux * at - 1)}" y="${f(cy + uy * at - 1)}" width="2" height="2"/>`)
+  }
   if (elapsed !== undefined) {
     // 바늘: 가운데 축에서 칸 안쪽 가장자리까지, 끝이 가늘어지는 침
-    const cx = x + G / 2
-    const cy = y + G / 2
-    const [px, py] = pointOn(elapsed / 100, x + i, y + i, s, G_R)
+    const [px, py] = pointOn(elapsed / 100, x + i, y + i, s, r)
     const len = Math.hypot(px - cx, py - cy)
     const ux = (px - cx) / len
     const uy = (py - cy) / len
-    const reach = len - G_W / 2 + 1 // 칸에 살짝 닿게
+    const reach = len - w / 2 + 1 // 칸에 살짝 닿게
     const tip: [number, number] = [cx + ux * reach, cy + uy * reach]
-    const tail: [number, number] = [cx - ux * 2.5, cy - uy * 2.5]
-    const w0 = 1.4 // 축 쪽 반폭
+    const tail: [number, number] = [cx - ux * (g * 0.1), cy - uy * (g * 0.1)]
+    const w0 = Math.max(1.4, g * 0.045) // 축 쪽 반폭
     out.push(
       `<path class="nd" d="M${f(tail[0] - uy * w0)} ${f(tail[1] + ux * w0)}L${f(tip[0])} ${f(tip[1])}L${f(tail[0] + uy * w0)} ${f(tail[1] - ux * w0)}Z"/>`,
-      `<circle class="nd" cx="${f(cx)}" cy="${f(cy)}" r="2.2"/>`,
+      `<circle class="nd" cx="${f(cx)}" cy="${f(cy)}" r="${f(g * 0.07)}"/>`,
     )
   }
   return out.join('')
 }
 
-export function panelSvg(rows: BandRow[], now: number, width = WIDTH): { svg: string; width: number; height: number } {
-  // 이름 오른쪽 작은 두 줄: 메모(옛 기록·못 받는 까닭)가 있으면 그것을 " · "에서 나눠, 없으면 컨텍스트. 메모는 뭔가
-  // 어긋났을 때만 생기므로 그때는 컨텍스트보다 먼저 보여야 한다
-  const subOf = (r: BandRow): [string, string, string] => {
+/** 타일 하나: 누구의 어느 한도인지와 그 수치 */
+type Tile = { who: string; what: string; prov: string; pct?: number; meter?: Meter; line3?: string; note?: string }
+
+/** 줄을 타일로: 수치가 있는 한도마다 하나, 그다음 컨텍스트. 수치가 하나도 없는 줄은 메모를 보일 타일 하나 */
+export function tilesOf(rows: BandRow[]): Tile[] {
+  const meters: Tile[] = []
+  const contexts: Tile[] = []
+  for (const r of rows) {
+    const prov = PROVIDER[r.name] ?? 'cl'
+    const mine: Tile[] = r.meters
+      .filter((m): m is Meter => m?.pct !== undefined)
+      .map(m => ({ who: r.name, what: labelOf(m), prov, pct: m.pct, meter: m }))
     if (r.note) {
-      const [a = '', ...rest] = r.note.replace(/ 기록(?= ·|$)/, '').split(' · ')
-      return [a, rest.join(' · '), 'mut']
+      const note = r.note.replace(/ 기록(?= ·|$)/, '')
+      // 메모가 어느 한도 이름으로 시작하면(예: "Fable 16분 전 · API 429") 그 타일에, 아니면 첫 타일에 붙인다
+      const owner = mine.find(t => note.startsWith(`${t.what} `)) ?? mine[0]
+      if (owner) owner.note = owner.meter && note.startsWith(`${owner.what} `) ? note.slice(owner.what.length + 1) : note
+      else mine.push({ who: r.name, what: r.meters.find(m => m)?.label ?? '주간', prov, note })
     }
-    return r.tail ? ['컨텍스트', pctText(r.tail.pct), levelOf(r.tail.pct) || 'ink'] : ['', '', 'mut']
+    meters.push(...mine)
+    if (r.tail) contexts.push({ who: r.name, what: r.tail.label, prov, pct: r.tail.pct, line3: '이 대화' })
   }
-  const textX = DOT + 7
-  const nameW = Math.max(
-    120,
-    ...rows.map(r => {
-      const [a, b] = subOf(r)
-      return textX + textWidth(r.name, 'name') + 12 + Math.max(textWidth(a), textWidth(b)) + PAD_X
-    }),
-  )
+  // 자리가 모자라면 컨텍스트부터 뺀다
+  return [...meters, ...contexts].slice(0, Math.max(MAX_TILES, meters.length))
+}
 
-  // 열 자리: 빈칸(undefined)도 자리를 지켜 줄끼리 같은 창이 위아래로 맞게 하고, 어느 줄도 수치가 없는 열은 뺀다
-  const n = Math.max(0, ...rows.map(r => r.meters.length))
-  const shown = Array.from({ length: n }, (_, c) => c)
-    .filter(c => rows.some(r => r.meters[c]?.pct !== undefined))
-    .slice(0, COLS)
-  const cellW = Math.floor((width - nameW) / Math.max(1, shown.length)) // 보이는 열끼리 너비를 나눈다
-  const height = Math.max(1, rows.length) * ROW_H
-
+export function panelSvg(rows: BandRow[], now: number, width = WIDTH): { svg: string; width: number; height: number } {
+  const tiles = tilesOf(rows)
+  const tileW = Math.floor(width / Math.max(1, tiles.length))
+  // 게이지는 크게, 다만 오른쪽 글자 자리(80px, "Claude 5시간"·"↻ 2시간 13분"이 드는 너비)는 남긴다
+  const g = Math.max(36, Math.min(G_MAX, HEIGHT - 12, tileW - 2 * PAD_X - GAP - 80))
   const parts: string[] = []
   const used = new Set<string>() // 그린 글자: 경로를 <defs>에 한 번씩만 둔다
-  /** 글자 줄: cls의 첫 낱말(name·lab)이 크기 */
-  const text = (x: number, y: number, s: string, cls: string, end = false) =>
-    parts.push(glyphRun(used, cls.split(' ')[0] as Kind, x, y, s, cls, end))
+  /** 글자 줄: cls의 첫 낱말(big·lab)이 크기 */
+  const text = (x: number, y: number, s: string, cls: string) => parts.push(glyphRun(used, cls.split(' ')[0] as Kind, x, y, s, cls))
 
-  // 열 사이·줄 사이 가는 선
-  shown.forEach((_, i) => parts.push(`<path class="ln" fill="none" d="M${nameW + i * cellW + 0.5} 5V${height - 5}"/>`))
-  for (let k = 1; k < rows.length; k++) parts.push(`<path class="ln" fill="none" d="M0 ${k * ROW_H + 0.5}H${nameW + shown.length * cellW}"/>`)
+  tiles.forEach((t, i) => {
+    const x0 = i * tileW
+    if (i > 0) parts.push(`<path class="ln" fill="none" d="M${x0 + 0.5} 6V${HEIGHT - 6}"/>`)
+    const gx = x0 + PAD_X
+    const gy = (HEIGHT - g) / 2
+    const level = t.pct === undefined ? '' : levelOf(t.pct)
+    const elapsed = t.meter ? elapsedPct(t.meter, now) : undefined
+    parts.push(gauge(gx, gy, g, t.pct, elapsed, level || t.prov))
 
-  rows.forEach((r, ri) => {
-    const cy = ri * ROW_H + ROW_H / 2
-    const prov = PROVIDER[r.name] ?? 'cl'
-    const top = cy - 7
-    const bot = cy + 7
-
-    // 이름과 오른쪽 작은 두 줄(메모가 있으면 메모, 아니면 컨텍스트)
-    parts.push(`<rect x="1" y="${cy - DOT / 2}" width="${DOT}" height="${DOT}" class="${prov}"/>`)
-    text(textX, cy, r.name, 'name ink')
-    const [a, b, bCls] = subOf(r)
-    const subX = nameW - PAD_X
-    if (a && b) {
-      text(subX, top, a, 'lab mut', true)
-      text(subX, bot, b, `lab ${bCls}`, true)
-    } else if (a) text(subX, cy, a, 'lab mut', true)
-
-    shown.forEach((c, i) => {
-      const m = r.meters[c]
-      if (!m) return // 이 줄에는 없는 창: 자리만 비워 둔다
-      const x0 = nameW + i * cellW + PAD_X
-      const level = m.pct === undefined ? '' : levelOf(m.pct)
-      parts.push(gauge(x0, cy - G / 2, m.pct, elapsedPct(m, now), level || prov))
-      // 윗줄: 어느 창인지 · 퍼센트, 아랫줄: 다시 차는 때까지
-      const tx = x0 + G + 9
-      const label = labelOf(m)
-      text(tx, top, label, 'lab mut')
-      const pct = m.pct === undefined ? '—' : pctText(m.pct)
-      text(tx + textWidth(label) + 6, top, pct, `lab ${m.pct === undefined ? 'faint' : level || 'ink'}`)
-      if (m.pct !== undefined && m.resetsAtMs !== undefined && m.resetsAtMs > now) {
-        parts.push(resetIcon(tx, bot))
-        text(tx + 12.5, bot, untilText(m.resetsAtMs - now), 'lab mut')
-      }
-    })
+    // 오른쪽 네 줄
+    const tx = gx + g + GAP
+    const room = x0 + tileW - PAD_X - tx
+    const whoW = textWidth(`${t.who} `)
+    parts.push(`<g aria-label="${esc(`${t.who} ${t.what}`)}">`)
+    text(tx, 12, t.who, `lab ${t.prov}`)
+    text(tx + whoW, 12, fit(t.what, room - whoW), 'lab mut')
+    parts.push('</g>')
+    text(tx, 30, t.pct === undefined ? '—' : pctText(t.pct), `big ${t.pct === undefined ? 'faint' : level || 'ink'}`)
+    const m = t.meter
+    if (m && m.resetsAtMs !== undefined && m.resetsAtMs > now) {
+      parts.push(resetIcon(tx, 47))
+      text(tx + 12.5, 47, fit(untilText(m.resetsAtMs - now), room - 12.5), 'lab mut')
+    } else if (t.line3) text(tx, 47, fit(t.line3, room), 'lab mut')
+    const pace = m ? paceOf(m, now) : undefined
+    if (t.note) text(tx, 63, fit(t.note, room), 'lab mut')
+    else if (pace) text(tx, 63, fit(pace.text, room), `lab ${pace.cls}`)
   })
-  const total = nameW + Math.max(1, shown.length) * cellW
+  const total = Math.max(1, tiles.length) * tileW
 
   const style =
     `text{font-family:${FALLBACK_FONT}}` +
-    `.ink{fill:#2b2420}.mut,.icoF{fill:#7a7066}.faint{fill:#a8a096}.cl{fill:#d0643c}.cx{fill:#3a68c8}.warn{fill:#c8800c}.hi{fill:#cc3f33}` +
-    `.trk{stroke:#2b2420;stroke-opacity:.13}.scl{stroke:#d0643c}.scx{stroke:#3a68c8}.swarn{stroke:#c8800c}.shi{stroke:#cc3f33}` +
-    `.nd{fill:#1a1410}.ln{stroke:#2b2420;stroke-opacity:.12;stroke-width:1}` +
+    `.ink{fill:#2b2420}.mut,.icoF{fill:#7a7066}.faint{fill:#a8a096}.cl{fill:#d0643c}.cx{fill:#3a68c8}.warn{fill:#c8800c}.hi{fill:#cc3f33}.ok{fill:#3f7d4e}` +
+    `.trk{stroke:#2b2420;stroke-opacity:.12}.scl{stroke:#d0643c}.scx{stroke:#3a68c8}.swarn{stroke:#c8800c}.shi{stroke:#cc3f33}` +
+    `.nd{fill:#1a1410}.tick{fill:#2b2420;fill-opacity:.3}.ln{stroke:#2b2420;stroke-opacity:.12;stroke-width:1}` +
     `@media (prefers-color-scheme:dark){.ink{fill:#f3ead8}.mut,.icoF{fill:#a89f8e}.faint{fill:#76705f}` +
-    `.cl{fill:#e8875f}.cx{fill:#6fa3f0}.warn{fill:#f0b040}.hi{fill:#f07060}` +
+    `.cl{fill:#e8875f}.cx{fill:#6fa3f0}.warn{fill:#f0b040}.hi{fill:#f07060}.ok{fill:#7fbf8e}` +
     `.trk{stroke:#f3ead8;stroke-opacity:.14}.scl{stroke:#e8875f}.scx{stroke:#6fa3f0}.swarn{stroke:#f0b040}.shi{stroke:#f07060}` +
-    `.nd{fill:#fff6e6}.ln{stroke:#f3ead8}}`
+    `.nd{fill:#fff6e6}.tick{fill:#f3ead8}.ln{stroke:#f3ead8}}`
   const defs = [...used].map(ch => `<path id="${glyphId(ch)}" d="${GLYPHS[ch]?.[1]}"/>`).join('')
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${total}" height="${height}" viewBox="0 0 ${total} ${height}"><style>${style}</style><defs>${defs}</defs>${parts.join('')}</svg>`
-  return { svg, width: total, height }
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${total}" height="${HEIGHT}" viewBox="0 0 ${total} ${HEIGHT}"><style>${style}</style><defs>${defs}</defs>${parts.join('')}</svg>`
+  return { svg, width: total, height: HEIGHT }
 }
