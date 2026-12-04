@@ -1,115 +1,125 @@
-// 데스크톱 앱용 사용량 패널: 회색 띠 안에 지표마다 타일을 놓은 SVG 한 장(도트 타일).
+// 데스크톱 앱용 사용량 패널: 회색 띠 안에 계측기 행 두 줄을 그린 SVG 한 장.
 //
-//   Claude    ┌[5시간]   3시간 5분 후┐ ┌[주간]  1일 13시간 후┐ ┌[Fable] 1일 13시간 후┐
-//   ctx 19%   └3% ■□□┆□□□  -35 여유┘ └77% ■■■■■┆□  적당 ┘ └100% ■■■■■┆■ +22 빠름┘
-//   Codex                            ┌[주간]   4일 6시간 후┐
-//   39분 전                          └40% ■■□┆□□□□□  적당 ┘
+//   ■ Claude  │ 5H          ↻ 2h 13m │ 7D          ↻ 3d 22h │ FABLE 7D    ↻ 3d 22h
+//     ctx 19% │  30% ▮▮▮▮▮▯▯▯▢▯▯▯  -26 │  61% ▮▮▮▮▮▮▮▢▮▯▯▯  +17 │  91% ▮▮▮▮▮▮▮▢▮▮▮▮  +47
+//   ──────────┼──────────────────────┼──────────────────────┼──────────────────────
+//   ■ Codex   │                      │ 7D              ↻ 7d │
+//     39분 전 │                      │   0% ▢▯▯▯▯▯▯▯▯▯▯▯  +0 │
 //
+// 카드 없이 열 사이 가는 선으로 나누고, 숫자는 고정폭 글꼴로 자리를 맞춘다. 색으로 세 가지를 나눈다.
+//   · 누구 한도인지: 이름 앞 네모와 막대(Claude 클레이, Codex 코발트)
+//   · 얼마나 썼는지: 60% 이상 주황, 80% 이상 빨강(퍼센트와 막대 모두)
+//   · 페이스: 막대의 테두리 친 칸이 "지금까지 흐른 시간"(5시간 창은 5시간, 주간은 7일 기준)이고, 쓴 양이 그보다
+//     5 넘게 앞서면 +N(주황), 5 넘게 뒤지면 -N(초록)
 // 열은 줄끼리 같은 창을 위아래로 맞추고(Codex에 5시간 창이 없으면 그 자리는 비운다), 어느 줄도 수치가 없는 열은 뺀다.
 //
-// 클로 펫 카드처럼 도트 느낌으로 그린다: Neo둥근모 글꼴, 계단 모서리, 2px 테두리와 그림자, 칸 나뉜 막대.
-// 색으로 세 가지를 나눈다.
-//   · 누구 한도인지: 타일 바탕·테두리(Claude 살구색, Codex 코발트색)
-//   · 어느 창인지: 이름표(5시간 주황, 주간 갈색, 모델별 주간 보라, Codex 파랑)
-//   · 얼마나 썼는지: 퍼센트·막대(낮음 초록, 중간 주황, 높음 빨강). 높음이면 타일 테두리도 빨강
-// 막대의 I자 눈금은 "지금까지 흐른 시간"이고(5시간 창은 5시간, 주간·모델별 주간은 7일 기준), 쓴 양이 그보다
-// 5 넘게 앞서면 "빠름", 5 넘게 뒤지면 "여유"다. 글자 크기는 두 가지(작은 글자, 큰 숫자·이름)만 쓴다.
+// 글꼴은 Geist(Vercel): 숫자·이름표는 Geist Mono, 이름은 Geist. 앱은 이 SVG를 그림으로 그리는데 그림 SVG에는
+// 글꼴(@font-face)을 넣을 수 없어서, 글자를 윤곽 경로(geist-glyphs.ts, tools/make_glyphs.py)로 그린다. 그래서 어느
+// PC에서나 같은 모양이고 너비도 정확히 잰다. 경로가 없는 글자(한글 메모 등)만 시스템 글꼴로 대신 그린다.
 // 데스크톱 앱의 회색 띠는 화면 배율 200%에서 안쪽이 약 745px이라 그 너비에 맞춘다.
 
-import { pctText, untilText, type BandRow, type Meter } from './format'
-import { ASCENT, DESCENT, EM, GLYPHS } from './neodgm-glyphs'
+import { pctText, type BandRow, type Meter } from './format'
+import { EM, FACES, type Face } from './geist-glyphs'
 
-// 글자는 Neo둥근모 윤곽 경로(neodgm-glyphs.ts)로 그린다: 앱은 이 SVG를 그림으로 그리는데, 그림 SVG에는
-// 글꼴(@font-face)을 넣을 수 없어서다. 경로가 없는 글자만 시스템 글꼴로 대신한다
-const FALLBACK_FONT = `'Malgun Gothic','Apple SD Gothic Neo',monospace`
-const SMALL = 12 // 이름표·남은 시간·페이스·이름 밑 글자
-const BIG = 16 // 퍼센트·이름(도트 글꼴의 원래 크기라 또렷하다)
-const TILE_H = 42
-const TILE_GAP = 6
-const ROW_GAP = 5
-const PX = 2 // 도트 한 칸
-const BAR_H = 6
-const SEG_W = 5 // 막대 한 칸
+type FaceName = keyof typeof FACES
+const FALLBACK_FONT = `'Malgun Gothic','Apple SD Gothic Neo','Noto Sans KR',sans-serif`
+const LAB = 10.5 // 이름표·남은 시간·페이스·이름 밑 글자
+const VAL = 14 // 퍼센트
+const NAME = 12.5 // Claude·Codex
+const ROW_H = 42
+const PAD_X = 12
+const VAL_W = 38 // "100%"가 들어가는 자리(오른쪽 맞춤)
+const PACE_W = 28 // "+100"이 들어가는 자리(오른쪽 맞춤)
+const SEG_W = 9 // 막대 한 칸의 너비(대략): 자리가 넓으면 칸 수가 는다
 const SEG_GAP = 2
-const PAD = 9
+const SEG_H = 8
+const DOT = 7
 const COLS = 3
 export const WIDTH = 740
 
-/** 누구 한도인지: 타일 클래스(바탕·테두리·그림자 색은 CSS에서 테마별로) */
-const PROVIDER: Record<string, { cls: string; color: string }> = {
-  Claude: { cls: 'c', color: '#d97757' },
-  Codex: { cls: 'x', color: '#3b6fe0' },
-}
-/** 어느 창인지: 이름표 색 */
-function badgeColor(provider: string, label: string): string {
-  if (provider === 'Codex') return label === '5시간' ? '#4f86f7' : '#2a4fbf'
-  if (label === '5시간') return '#e2772e'
-  if (label === '주간') return '#a8502c'
-  return '#7c4dff' // 모델별 주간(Fable 등)
-}
-/** 얼마나 썼는지: 낮음 · 중간 · 높음 */
-const levelColor = (pct: number) => (pct < 50 ? '#1f9d55' : pct < 80 ? '#e8890c' : '#e5484d')
+/** 누구 한도인지: 막대·네모 색 클래스 */
+const PROVIDER: Record<string, string> = { Claude: 'cl', Codex: 'cx' }
+
+/** 얼마나 썼는지: 퍼센트·막대 색 클래스(낮으면 공급자 색) */
+const levelOf = (pct: number) => (pct >= 80 ? 'hi' : pct >= 60 ? 'warn' : '')
 
 const HOUR = 3_600_000
 const windowOf = (m: Meter) => (m.label === '5시간' ? 5 * HOUR : 7 * 24 * HOUR)
 
-/** 한 글자 폭(em): 글꼴의 폭, 경로가 없는 글자는 Neo둥근모처럼 영문·숫자 0.5em, 한글·기호 1em */
-const advanceOf = (ch: string) => {
-  const g = GLYPHS[ch]
-  return g ? g[0] / EM : (ch.codePointAt(0) ?? 0) < 0x80 ? 0.5 : 1
+/** 이름표: 5H · 7D · FABLE 7D(모델별 주간) */
+export function labelOf(m: Meter): string {
+  if (m.label === '5시간') return '5H'
+  if (m.label === '주간') return '7D'
+  return /^[\x20-\x7e]+$/.test(m.label) ? `${m.label.toUpperCase()} 7D` : m.label
+}
+
+/** 남은 시간을 짧게: "3d 22h", "2h 13m", "45m", "now" */
+export function shortUntil(ms: number): string {
+  if (ms <= 60_000) return 'now'
+  const totalMin = Math.floor(ms / 60_000)
+  const d = Math.floor(totalMin / 1440)
+  const h = Math.floor((totalMin % 1440) / 60)
+  const m = totalMin % 60
+  if (d > 0) return h > 0 ? `${d}d ${h}h` : `${d}d`
+  if (h > 0) return m > 0 ? `${h}h ${m}m` : `${h}h`
+  return `${m}m`
+}
+
+/** 글자체마다: 크기(px)와 글자 사이(em) */
+const STYLE: Record<'lab' | 'val' | 'name', { face: FaceName; size: number; track: number }> = {
+  lab: { face: 'mono', size: LAB, track: 0.02 },
+  val: { face: 'monoB', size: VAL, track: -0.02 },
+  name: { face: 'sans', size: NAME, track: -0.01 },
+}
+
+/** 한 글자 폭(em): Geist의 폭, 경로가 없는 글자는 한글·기호 1em, 그 밖 0.6em(시스템 글꼴 어림) */
+const advanceOf = (face: Face, ch: string) => {
+  const g = face.glyphs[ch]
+  return g ? g[0] / EM : (ch.codePointAt(0) ?? 0) < 0x80 ? 0.6 : 1
 }
 
 /** 글자 너비(px) */
-export function textWidth(s: string, size = SMALL): number {
+export function textWidth(s: string, kind: keyof typeof STYLE = 'lab'): number {
+  const st = STYLE[kind]
+  const face = FACES[st.face]
   let w = 0
-  for (const ch of s) w += advanceOf(ch)
-  return Math.ceil(w * size)
+  for (const ch of s) w += advanceOf(face, ch) + st.track
+  return Math.ceil(w * st.size)
 }
 
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-const glyphId = (ch: string) => `g${(ch.codePointAt(0) ?? 0).toString(16)}`
+const glyphId = (face: FaceName, ch: string) => `${face}${(ch.codePointAt(0) ?? 0).toString(16)}`
 
 /** 글자 줄 하나를 경로로: (x, y)는 줄의 왼쪽(end면 오른쪽) 끝과 세로 가운데. 쓴 글자는 used에 모은다 */
-function glyphRun(
-  used: Set<string>,
-  x: number,
-  y: number,
-  s: string,
-  o: { size: number; cls?: string; fill?: string; anchor?: 'start' | 'end' },
-): string {
-  const k = o.size / EM
-  const left = o.anchor === 'end' ? x - textWidth(s, o.size) : x
-  // 세로 가운데(예전 dominant-baseline:central) → 기준선: em 상자의 가운데가 기준선 위 (ASCENT-DESCENT)/2
-  const base = y + ((ASCENT - DESCENT) / 2) * k
+function glyphRun(used: Map<string, string>, kind: keyof typeof STYLE, x: number, y: number, s: string, cls: string, end: boolean): string {
+  const st = STYLE[kind]
+  const face = FACES[st.face]
+  const k = st.size / EM
+  const left = end ? x - textWidth(s, kind) : x
+  // 세로 가운데 → 기준선: 글꼴 높이(ascent+descent)의 가운데가 기준선 위 (ascent-descent)/2
+  const base = y + ((face.ascent - face.descent) / 2) * k
   let pen = 0
   const kids: string[] = []
   for (const ch of s) {
-    if (GLYPHS[ch]) {
-      used.add(ch)
-      if (GLYPHS[ch][1]) kids.push(`<use href="#${glyphId(ch)}" x="${+pen.toFixed(3)}"/>`)
+    const g = face.glyphs[ch]
+    if (g) {
+      if (g[1]) {
+        used.set(glyphId(st.face, ch), g[1])
+        kids.push(`<use href="#${glyphId(st.face, ch)}" x="${+pen.toFixed(1)}"/>`)
+      }
     } else if (ch.trim()) {
-      kids.push(`<text x="${+pen.toFixed(3)}" y="0" font-size="${EM}">${esc(ch)}</text>`)
+      kids.push(`<text x="${+pen.toFixed(1)}" y="0" font-size="${EM}">${esc(ch)}</text>`)
     }
-    pen += advanceOf(ch) * EM
+    pen += (advanceOf(face, ch) + st.track) * EM
   }
   // aria-label: 경로로 그린 글자를 그대로 남겨 둔다(읽기 도구·시험이 찾는다)
-  const attrs = ` aria-label="${esc(s).replace(/"/g, '&quot;')}"${o.cls ? ` class="${o.cls}"` : ''}${o.fill ? ` fill="${o.fill}"` : ''}`
-  return `<g${attrs} transform="translate(${+left.toFixed(3)} ${+base.toFixed(3)}) scale(${k})">${kids.join('')}</g>`
+  return `<g aria-label="${esc(s).replace(/"/g, '&quot;')}" class="${cls}" transform="translate(${+left.toFixed(2)} ${+base.toFixed(2)}) scale(${+k.toFixed(4)})">${kids.join('')}</g>`
 }
 
-/** 계단 모서리 사각형: 네 모서리를 도트 steps칸씩 깎는다 */
-function pixelRect(x: number, y: number, w: number, h: number, steps: number): string {
-  const s = steps
-  const p: string[] = [`M${x + s * PX},${y}H${x + w - s * PX}`]
-  for (let i = 1; i <= s; i++) p.push(`V${y + i * PX}H${x + w - (s - i) * PX}`)
-  p.push(`V${y + h - s * PX}`)
-  for (let i = 1; i <= s; i++) p.push(`H${x + w - i * PX}V${y + h - (s - i) * PX}`)
-  p.push(`H${x + s * PX}`)
-  for (let i = 1; i <= s; i++) p.push(`V${y + h - i * PX}H${x + (s - i) * PX}`)
-  p.push(`V${y + s * PX}`)
-  for (let i = 1; i <= s; i++) p.push(`H${x + i * PX}V${y + (s - i) * PX}`)
-  return p.join('') + 'Z'
-}
+/** 다시 차는 때 아이콘(↻): 지름 9px, 오른쪽 끝이 x */
+const resetIcon = (x: number, y: number) =>
+  `<g class="ico" transform="translate(${x - 9} ${y - 4.5})"><path d="M7.6 2.2A3.8 3.8 0 1 0 8.3 5.4" fill="none" stroke-width="1.2" stroke-linecap="round"/><path d="M8.6 0.4V3H6" fill="none" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></g>`
+
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
 /** 지금까지 흐른 시간(창 길이에 대한 %). 리셋 시각을 모르면 undefined */
 export function elapsedPct(m: Meter, now: number): number | undefined {
@@ -117,14 +127,13 @@ export function elapsedPct(m: Meter, now: number): number | undefined {
   return Math.max(0, Math.min(100, (1 - (m.resetsAtMs - now) / windowOf(m)) * 100))
 }
 
-/** 페이스: 쓴 양 - 흐른 시간. 5 넘게 앞서면 빠름, 5 넘게 뒤지면 여유 */
-export function paceOf(m: Meter, now: number): { delta: number; text: string; color: string } | undefined {
+/** 페이스: 쓴 양 - 흐른 시간. 5 넘게 앞서면 +N(주황), 5 넘게 뒤지면 -N(초록), 그 안이면 흐리게 */
+export function paceOf(m: Meter, now: number): { delta: number; text: string; cls: string } | undefined {
   const e = elapsedPct(m, now)
   if (m.pct === undefined || e === undefined) return undefined
   const delta = Math.round(m.pct - e)
-  if (delta > 5) return { delta, text: `+${delta} 빠름`, color: '#e5484d' }
-  if (delta < -5) return { delta, text: `${delta} 여유`, color: '#1f9d55' }
-  return { delta, text: '적당', color: '#a08a7a' }
+  const text = delta > 0 ? `+${delta}` : `${delta}`
+  return { delta, text, cls: delta > 5 ? 'warn' : delta < -5 ? 'ok' : 'faint' }
 }
 
 export function panelSvg(rows: BandRow[], now: number, width = WIDTH): { svg: string; width: number; height: number } {
@@ -132,106 +141,94 @@ export function panelSvg(rows: BandRow[], now: number, width = WIDTH): { svg: st
   // 그때는 컨텍스트보다 먼저 보여야 한다
   const noteOf = (r: BandRow) => (r.note ?? '').replace(/ 기록(?= ·|$)/, '')
   const subOf = (r: BandRow) => (r.note ? noteOf(r) : r.tail ? `ctx ${pctText(r.tail.pct)}` : '')
-  const nameW = Math.max(...rows.map(r => Math.max(textWidth(r.name, BIG), textWidth(subOf(r))))) + 14
-  const tileW = Math.floor((width - nameW - TILE_GAP * (COLS - 1)) / COLS)
+  const textX = DOT + 6
+  const nameW = Math.max(84, ...rows.map(r => textX + Math.max(textWidth(r.name, 'name'), textWidth(subOf(r))) + 14))
 
-  // 열 자리: 빈칸(undefined)도 자리를 지켜 줄끼리 같은 창이 위아래로 맞게 하고(Codex 주간은 Claude 주간 밑),
-  // 어느 줄도 수치가 없는 열(지금 받는 곳이 없는 5시간 창 등)은 통째로 뺀다
+  // 열 자리: 빈칸(undefined)도 자리를 지켜 줄끼리 같은 창이 위아래로 맞게 하고, 어느 줄도 수치가 없는 열은 뺀다
   const n = Math.max(0, ...rows.map(r => r.meters.length))
   const shown = Array.from({ length: n }, (_, c) => c)
     .filter(c => rows.some(r => r.meters[c]?.pct !== undefined))
     .slice(0, COLS)
+  const cellW = Math.floor((width - nameW) / Math.max(1, shown.length)) // 보이는 열끼리 너비를 나눈다
+  const height = Math.max(1, rows.length) * ROW_H
 
   const parts: string[] = []
-  const used = new Set<string>() // 그린 글자: 경로를 <defs>에 한 번씩만 둔다
-  let y = 0
-  rows.forEach(r => {
-    /** 글자 줄: big은 퍼센트·이름 크기, end는 x가 오른쪽 끝 */
-    const text = (tx: number, ty: number, s: string, o: { cls?: string; fill?: string; big?: boolean; end?: boolean } = {}) =>
-      parts.push(glyphRun(used, tx, ty, s, { size: o.big ? BIG : SMALL, cls: o.cls, fill: o.fill, anchor: o.end ? 'end' : 'start' }))
-    const prov = PROVIDER[r.name] ?? { cls: 'c', color: r.color }
+  const used = new Map<string, string>() // 그린 글자: 경로를 <defs>에 한 번씩만 둔다
+  /** 글자 줄: cls의 첫 낱말(lab·val·name)이 글자체 */
+  const text = (x: number, y: number, s: string, cls: string, end = false) =>
+    parts.push(glyphRun(used, cls.split(' ')[0] as keyof typeof STYLE, x, y, s, cls, end))
+  const rect = (x: number, y: number, w: number, h: number, cls: string, rx = 1) =>
+    parts.push(`<rect x="${+x.toFixed(2)}" y="${y}" width="${+w.toFixed(2)}" height="${h}" rx="${rx}" class="${cls}"/>`)
+
+  // 열 사이·줄 사이 가는 선
+  shown.forEach((_, i) => parts.push(`<path class="ln" d="M${nameW + i * cellW + 0.5} 0V${height}"/>`))
+  for (let k = 1; k < rows.length; k++) parts.push(`<path class="ln" d="M0 ${k * ROW_H + 0.5}H${nameW + shown.length * cellW}"/>`)
+
+  rows.forEach((r, ri) => {
+    const y = ri * ROW_H
+    const prov = PROVIDER[r.name] ?? 'cl'
+    const top = y + 15
+    const bot = y + 29
+
     // 이름과 그 밑 작은 글자(메모가 있으면 메모, 아니면 컨텍스트)
-    text(0, y + 13, r.name, { big: true, fill: prov.color })
+    rect(0, top - DOT / 2, DOT, DOT, prov, 2)
+    text(textX, top, r.name, 'name ink')
     if (r.note) {
-      text(0, y + 30, noteOf(r), { cls: 'mut' })
+      text(textX, bot, noteOf(r), 'lab mut')
     } else if (r.tail) {
-      text(0, y + 30, 'ctx', { cls: 'mut' })
-      text(textWidth('ctx '), y + 30, pctText(r.tail.pct), { fill: levelColor(r.tail.pct) })
+      text(textX, bot, 'ctx', 'lab mut')
+      text(textX + textWidth('ctx '), bot, pctText(r.tail.pct), `lab ${levelOf(r.tail.pct) || 'mut'}`)
     }
 
     shown.forEach((c, i) => {
       const m = r.meters[c]
       if (!m) return // 이 줄에는 없는 창: 자리만 비워 둔다
-      const x = nameW + i * (tileW + TILE_GAP)
-      const edge = m.pct !== undefined && m.pct >= 80 ? 'h' : prov.cls
-      // 타일: 그림자 → 테두리 → 바탕(2px 안쪽) 순으로 겹쳐 도트 테두리를 만든다
-      const w = tileW - PX
-      const h = TILE_H - PX
-      parts.push(`<path class="${edge}s" d="${pixelRect(x + PX, y + PX, w, h, 2)}"/>`)
-      parts.push(`<path class="${edge}l" d="${pixelRect(x, y, w, h, 2)}"/>`)
-      parts.push(`<path class="${prov.cls}f" d="${pixelRect(x + PX, y + PX, w - 2 * PX, h - 2 * PX, 1)}"/>`)
-      const x0 = x + PAD
-      const x1 = x + w - PAD
-      // 윗줄: 어느 창인지 이름표 · 남은 시간
-      const bw = textWidth(m.label) + 10
-      parts.push(`<path d="${pixelRect(x0 - 2, y + 5, bw, 14, 1)}" fill="${badgeColor(r.name, m.label)}"/>`)
-      text(x0 + 3, y + 12, m.label, { cls: 'w' })
+      const x0 = nameW + i * cellW + PAD_X
+      const x1 = nameW + (i + 1) * cellW - PAD_X
+      // 윗줄: 어느 창인지 · 다시 차는 때까지
+      text(x0, top, labelOf(m), 'lab mut')
       if (m.pct !== undefined && m.resetsAtMs !== undefined && m.resetsAtMs > now) {
-        text(x1, y + 12, `${untilText(m.resetsAtMs - now)} 후`, { cls: 'mut', end: true })
+        const until = shortUntil(m.resetsAtMs - now)
+        text(x1, top, until, 'lab mut', true)
+        parts.push(resetIcon(x1 - textWidth(until) - 4, top))
       }
-      // 아랫줄: 퍼센트 · 칸 막대(흐른 시간 눈금) · 페이스
-      const ry = y + 30
+
+      // 아랫줄: 퍼센트 · 칸 막대(흐른 시간 칸에 테두리) · 페이스
       if (m.pct === undefined) {
-        text(x0, ry, '—', { cls: 'mut', big: true })
+        text(x0 + VAL_W, bot, '—', 'val faint', true)
         return
       }
-      const color = levelColor(m.pct)
-      // 퍼센트는 윗줄 이름표와 같은 자리에서 시작하고, 막대가 남은 폭을 채운다
-      const pct = pctText(m.pct)
-      text(x0 - 2, ry, pct, { big: true, fill: color })
-      const pace = paceOf(m, now)
-      const paceW = pace ? textWidth(pace.text) + 8 : 0
-      const bx0 = x0 - 2 + textWidth(pct, BIG) + 6
-      const avail = Math.max(20, x1 - paceW - bx0)
-      const n = Math.max(4, Math.floor((avail + SEG_GAP) / (SEG_W + SEG_GAP)))
-      const barW = n * (SEG_W + SEG_GAP) - SEG_GAP
-      const lit = m.pct <= 0 ? 0 : Math.max(1, Math.round((Math.min(100, m.pct) / 100) * n))
-      const by = ry - BAR_H / 2
-      for (let k = 0; k < n; k++) {
-        const sx = bx0 + k * (SEG_W + SEG_GAP)
-        parts.push(
-          k < lit
-            ? `<rect x="${sx}" y="${by}" width="${SEG_W}" height="${BAR_H}" fill="${color}"/>`
-            : `<rect class="trk" x="${sx}" y="${by}" width="${SEG_W}" height="${BAR_H}"/>`,
-        )
-      }
+      const level = levelOf(m.pct)
+      text(x0 + VAL_W, bot, pctText(m.pct), `val ${level || 'ink'}`, true)
+      const bx0 = x0 + VAL_W + 8
+      const bx1 = x1 - PACE_W - 6
+      const segs = Math.max(10, Math.round((bx1 - bx0 + SEG_GAP) / (SEG_W + SEG_GAP)))
+      const segW = (bx1 - bx0 - (segs - 1) * SEG_GAP) / segs
+      const lit = m.pct <= 0 ? 0 : Math.max(1, Math.round((Math.min(100, m.pct) / 100) * segs))
       const e = elapsedPct(m, now)
-      if (e !== undefined) {
-        // 흐른 시간: 위아래에 가로선이 있는 대문자 I 모양 눈금
-        const tx = Math.round((bx0 + (e / 100) * barW) / PX) * PX - PX / 2
-        parts.push(`<rect class="tick" x="${tx}" y="${by - 4}" width="${PX}" height="${BAR_H + 8}"/>`)
-        parts.push(`<rect class="tick" x="${tx - PX}" y="${by - 4}" width="${PX * 3}" height="${PX}"/>`)
-        parts.push(`<rect class="tick" x="${tx - PX}" y="${by + BAR_H + 2}" width="${PX * 3}" height="${PX}"/>`)
+      const tick = e === undefined ? -1 : Math.min(segs - 1, Math.floor((e / 100) * segs))
+      const sy = bot - SEG_H / 2
+      for (let k = 0; k < segs; k++) {
+        const sx = bx0 + k * (segW + SEG_GAP)
+        rect(sx, sy, segW, SEG_H, k < lit ? level || prov : 'trk')
+        if (k === tick) rect(sx + 0.5, sy + 0.5, segW - 1, SEG_H - 1, 'tk')
       }
-      if (pace) text(x1, ry, pace.text, { fill: pace.color, end: true })
+      const pace = paceOf(m, now)
+      if (pace) text(x1, bot, pace.text, `lab ${pace.cls}`, true)
     })
-    y += TILE_H + ROW_GAP
   })
-  const height = Math.max(TILE_H, y - ROW_GAP)
-  const total = Math.ceil(nameW + COLS * tileW + TILE_GAP * (COLS - 1))
+  const total = nameW + Math.max(1, shown.length) * cellW
 
   const style =
-    `svg{shape-rendering:crispEdges}` +
-    `text{font-family:${FALLBACK_FONT}}` +
-    `.w{fill:#ffffff}.mut{fill:#8a6a58}` +
-    `.cf{fill:#fff6ef}.cl{fill:#d97757}.cs{fill:#ecc3ae}` +
-    `.xf{fill:#eff4ff}.xl{fill:#3b6fe0}.xs{fill:#b9cbf5}` +
-    `.hl{fill:#e5484d}.hs{fill:#f2b0b2}` +
-    `.trk{fill:#8a6a58;fill-opacity:.2}.tick{fill:#4a3529}` +
-    `@media (prefers-color-scheme:dark){.mut{fill:#cdb6a6}` +
-    `.cf{fill:#3a2a23}.cs{fill:#1c1310}.xf{fill:#1f2740}.xl{fill:#6b93ff}.xs{fill:#0f1528}.hs{fill:#2a1213}` +
-    `.trk{fill:#f2e6dc;fill-opacity:.22}.tick{fill:#fff2e6}}`
-  const defs = [...used].filter(ch => GLYPHS[ch]?.[1]).map(ch => `<path id="${glyphId(ch)}" d="${GLYPHS[ch]?.[1]}"/>`).join('')
+    `text{font-family:${FALLBACK_FONT}}.ico{stroke:#73726c}` +
+    `.ink{fill:#1f1e1d}.mut{fill:#73726c}.faint{fill:#a3a29c}` +
+    `.cl{fill:#c96442}.cx{fill:#3d6bd9}.warn{fill:#b8730f}.hi{fill:#c8463d}.ok{fill:#3f7d4e}` +
+    `.trk{fill:#1f1e1d;fill-opacity:.09}.ln{stroke:#1f1e1d;stroke-opacity:.1;stroke-width:1;fill:none}` +
+    `.tk{fill:none;stroke:#1f1e1d;stroke-width:1}` +
+    `@media (prefers-color-scheme:dark){.ink{fill:#f5f4ef}.mut{fill:#a6a59f}.faint{fill:#75746f}` +
+    `.cl{fill:#e08060}.cx{fill:#7c9cf5}.warn{fill:#e3a440}.hi{fill:#f07068}.ok{fill:#7fbf8e}` +
+    `.trk{fill:#f5f4ef;fill-opacity:.1}.ln{stroke:#f5f4ef}.tk{stroke:#f5f4ef}.ico{stroke:#a6a59f}}`
+  const defs = [...used].map(([id, d]) => `<path id="${id}" d="${d}"/>`).join('')
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${total}" height="${height}" viewBox="0 0 ${total} ${height}"><style>${style}</style><defs>${defs}</defs>${parts.join('')}</svg>`
   return { svg, width: total, height }
 }
