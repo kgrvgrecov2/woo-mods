@@ -11,7 +11,7 @@
       "name": "usage-band",
       "source": "./usage-band",
       "description": "프롬프트 위에 Claude(5시간·주간·Fable 등 모델별 주간)·Codex·Gemini 사용량 게이지",
-      "version": "0.7.0"
+      "version": "0.7.1"
     },
     {
       "name": "pocket-pet",

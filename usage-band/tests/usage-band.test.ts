@@ -442,7 +442,7 @@ describe('the band', () => {
     const desktop = allOf(await $.ui.render(BAND('desktop')))
     expect(desktop).toContain('aria-label=\\"Gemini 주간\\"') // 더 많이 쓴 주간이 게이지
     expect(desktop).toContain('aria-label=\\"5시간 12%\\"')
-    // 1분마다 띠를 고쳐도 agy에는 5분에 한 번만 묻는다
+    // 1분마다 띠를 고쳐도 agy에는 2분에 한 번만 묻는다
     await clock.advance(60_000)
     await clock.settle()
     expect(agy.calls).toBe(1)
