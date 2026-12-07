@@ -12,7 +12,7 @@
 // (429 등) 알려 준 만큼 쉬었다 다시 받는다. 못 받은 까닭은 저장소 claudeFetch에 남기고 띠의 메모에도 붙인다.
 // API를 못 쓰면(로그인 없음·게이트웨이) 상태줄이 남긴 캐시 파일로 대신한다. Codex 수치는 Codex CLI의 앱 서버에
 // 물어서(hooks/codex-limits.mjs, 공식 경로) 받고, 그게 안 되면 Codex가 이 PC에 남긴 세션 기록에서 읽는다.
-// Gemini 수치는 Antigravity CLI에 `agy usage --json`으로 5분마다 물어서(gemini.ts) 받고, agy가 없으면 줄을 만들지 않는다.
+// Gemini 수치는 Antigravity CLI에 `agy usage --json`으로 2분마다 물어서(gemini.ts) 받고, agy가 없으면 줄을 만들지 않는다.
 // /usagebar 로 두 줄 → 한 줄 → 숨김을 돌아가며 바꾼다.
 
 import type { EngineInterface, Register, SessionRateLimit } from 'claude-code'
@@ -57,7 +57,7 @@ const FAIL_RETRY_MS = 5 * 60_000 // 사용량 API가 거절하거나(429·5xx) �
 const SHARED_FRESH_MS = 50_000 // 다른 세션이 이 안에 받아 둔 값이 저장소에 있으면 직접 받지 않는다
 const CODEX_LIVE_GAP_MS = 30_000 // Codex 앱 서버에는 이보다 자주 묻지 않는다
 const CODEX_LIVE_RETRY_MS = 10 * 60_000 // 앱 서버를 못 띄우면(node·codex 없음) 이만큼 뒤에 다시 해 본다
-const GEMINI_GAP_MS = 5 * 60_000 // `agy usage`는 한 번에 10초쯤 걸려서 이보다 자주 묻지 않는다(세션끼리 나눠 쓴다)
+const GEMINI_GAP_MS = 2 * 60_000 // `agy usage`는 한 번에 10초쯤 걸려서 이보다 자주 묻지 않는다(세션끼리 나눠 쓴다)
 const GEMINI_RETRY_MS = 30 * 60_000 // agy가 없거나 답을 못 읽으면 이만큼 뒤에 다시 해 본다
 
 // 모듈 상태(다시 불러오면 처음부터; 남길 값은 $.store에)
