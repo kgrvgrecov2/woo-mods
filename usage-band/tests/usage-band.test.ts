@@ -94,7 +94,7 @@ describe('codex rollout parsing', () => {
     expect(untilText(3 * 86400_000 + 4 * 3600_000)).toBe('3일 4시간')
   })
 
-  test('desktop panel: one tile per limit with a figure, named "Claude 주간"; Gemini is one tile; context is a percent at the right', () => {
+  test('desktop panel: one tile per limit with a figure, named "Claude 주간"; Gemini is one tile; context is a percent on the Claude weekly tile', () => {
     const now = Date.parse('2026-12-04T00:00:00Z')
     const week = now + 3 * 86400_000
     // 타일 이름(<g aria-label="Claude 주간">)을 그린 차례대로
@@ -113,10 +113,10 @@ describe('codex rollout parsing', () => {
       meters: [{ label: '5시간', pct: five, resetsAtMs: now + 3600_000 }, { label: '주간', pct: wk, resetsAtMs: week }],
     })
 
-    // 5시간 수치가 없으면 그 타일을 만들지 않는다. 컨텍스트는 타일이 아니라 맨 오른쪽 퍼센트
+    // 5시간 수치가 없으면 그 타일을 만들지 않는다. 컨텍스트는 타일이 아니라 Claude 주간 타일 아랫줄의 퍼센트
     const now4 = panelSvg([claude(), codex], now).svg
     expect(tiles(now4)).toEqual(['Claude 주간', 'Claude Fable', 'Codex 주간'])
-    expect(now4).toContain('aria-label="컨텍스트"')
+    expect(now4).not.toContain('컨텍스트')
     expect(now4).toContain('aria-label="19%"')
     // Gemini는 타일 하나: 더 많이 쓴 창이 게이지, 다른 창은 아랫줄
     const withGemini = panelSvg([claude(30), codex, gemini(72, 35)], now).svg
@@ -283,7 +283,7 @@ describe('the band', () => {
       expect(text).toContain('Claude')
       expect(text).toContain('42%')
       expect(text).toContain('2시간 13분')
-      expect(text).toContain('컨텍스트')
+      if (surface === 'terminal') expect(text).toContain('컨텍스트') // 패널은 Claude 주간 타일에 퍼센트만
       expect(text).toContain('35%')
       expect(text).toContain('Codex')
       expect(text).toContain('12%')

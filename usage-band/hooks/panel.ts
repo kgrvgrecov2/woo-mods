@@ -1,9 +1,9 @@
 // 데스크톱 앱용 사용량 패널: 회색 띠 안에 한도마다 타일 하나씩 가로로 늘어놓은 SVG 한 장.
 //
-//   ┌──────┐ Claude 주간    │ ┌──────┐ Claude Fable   │ ┌──────┐ Codex 주간     │ ┌──────┐ Gemini 5시간   │ 컨텍스트
-//   │  ╲   │ 61%            │ │  ╲   │ 91%            │ │ │    │ 0%             │ │  /   │ 4%             │ 19%
-//   │   ●  │ ↻ 3일 22시간   │ │   ●  │ ↻ 3일 22시간   │ │ ●    │ ↻ 7일          │ │ ●    │ ↻ 4시간 49분   │
-//   └──────┘ +17 빠름       │ └──────┘ +47 빠름       │ └──────┘ 39분 전 기록   │ └──────┘ 주간 4%        │
+//   ┌──────┐ Claude 주간    │ ┌──────┐ Claude Fable   │ ┌──────┐ Codex 주간     │ ┌──────┐ Gemini 5시간
+//   │  ╲   │ 61%            │ │  ╲   │ 91%            │ │ │    │ 0%             │ │  /   │ 4%
+//   │   ●  │ ↻ 3일 22시간   │ │   ●  │ ↻ 3일 22시간   │ │ ●    │ ↻ 7일          │ │ ●    │ ↻ 4시간 49분
+//   └──────┘ +17 빠름   19% │ └──────┘ +47 빠름       │ └──────┘ 39분 전 기록   │ └──────┘ 주간 4%
 //
 // 게이지는 둥근 정사각형: 위쪽 가운데에서 시계 방향으로 칸이 LED처럼 찬다. 가운데 바늘은 계기판 침처럼 "지금까지
 // 흐른 시간"(5시간 창은 5시간, 주간은 7일 기준)을 가리킨다. 찬 칸이 바늘보다 앞서면 빨리 쓰는 중이다.
@@ -14,7 +14,8 @@
 //   · 얼마나 썼는지: 60% 이상 주황, 80% 이상 빨강(퍼센트와 게이지 모두)
 //   · 페이스: 5 넘게 앞서면 주황, 5 넘게 뒤지면 초록
 // 수치가 없는 한도(Codex에 5시간 창이 없을 때 등)는 타일을 만들지 않는다. Gemini는 타일 하나로 묶어 더 많이 쓴 창을
-// 게이지로 보이고 다른 창은 넷째 줄에 쓴다. 컨텍스트는 게이지 없이 맨 오른쪽에 퍼센트로만 둔다.
+// 게이지로 보이고 다른 창은 넷째 줄에 쓴다. 컨텍스트(이 대화가 쓴 몫)는 Claude 것이라 Claude 주간 타일 넷째 줄
+// 오른쪽 끝에 퍼센트로만 붙인다.
 //
 // 글꼴은 Neo둥근모(도트). 앱은 이 SVG를 그림으로 그리는데 그림 SVG에는 글꼴(@font-face)을 넣을 수 없어서, 글자를
 // 윤곽 경로(neodgm-glyphs.ts, tools/make_glyphs.py)로 그린다. 그래서 어느 PC에서나 같은 모양이고 너비도 정확히 잰다.
@@ -29,7 +30,6 @@ const PAD_X = 7
 const GAP = 8 // 게이지와 글자 사이
 const G_MAX = 60 // 게이지 한 변(타일이 좁으면 준다)
 const G_SEGS = 24
-const CTX_W = 66 // 맨 오른쪽 컨텍스트 칸
 export const WIDTH = 740
 
 /** 글자 크기(px): 퍼센트는 도트 하나가 1px인 16, 나머지는 12 */
@@ -192,7 +192,7 @@ function gauge(x: number, y: number, g: number, pct: number | undefined, elapsed
 }
 
 /** 타일 하나: 누구의 어느 한도인지와 그 수치 */
-type Tile = { who: string; what: string; prov: string; pct?: number; meter?: Meter; note?: string; other?: string }
+type Tile = { who: string; what: string; prov: string; pct?: number; meter?: Meter; note?: string; other?: string; ctx?: number }
 
 /** 줄을 타일로: 수치가 있는 한도마다 하나(single 줄은 하나로 묶어서). 수치가 하나도 없는 줄은 메모를 보일 타일 하나 */
 export function tilesOf(rows: BandRow[]): Tile[] {
@@ -216,6 +216,9 @@ export function tilesOf(rows: BandRow[]): Tile[] {
       if (owner) owner.note = owner.meter && note.startsWith(`${owner.what} `) ? note.slice(owner.what.length + 1) : note
       else mine.push({ who: r.name, what: r.meters.find(m => m)?.label ?? '주간', prov, note })
     }
+    // 컨텍스트: 그 줄의 주간 타일(없으면 첫 타일)에 붙인다
+    const ctxOwner = mine.find(t => t.what === '주간' && t.meter) ?? mine[0]
+    if (r.tail && ctxOwner) ctxOwner.ctx = r.tail.pct
     tiles.push(...mine)
   }
   return tiles
@@ -223,9 +226,7 @@ export function tilesOf(rows: BandRow[]): Tile[] {
 
 export function panelSvg(rows: BandRow[], now: number, width = WIDTH): { svg: string; width: number; height: number } {
   const tiles = tilesOf(rows)
-  const ctx = rows.find(r => r.tail)?.tail // 맨 오른쪽에 퍼센트로만
-  const ctxW = ctx ? CTX_W : 0
-  const tileW = Math.floor((width - ctxW) / Math.max(1, tiles.length))
+  const tileW = Math.floor(width / Math.max(1, tiles.length))
   // 게이지는 크게, 다만 오른쪽 글자 자리(80px, "Claude 5시간"·"↻ 2시간 13분"이 드는 너비)는 남긴다
   const g = Math.max(36, Math.min(G_MAX, HEIGHT - 12, tileW - 2 * PAD_X - GAP - 80))
   const parts: string[] = []
@@ -256,21 +257,16 @@ export function panelSvg(rows: BandRow[], now: number, width = WIDTH): { svg: st
       parts.push(resetIcon(tx, 47))
       text(tx + 12.5, 47, fit(untilText(m.resetsAtMs - now), room - 12.5), 'lab mut')
     }
-    // 넷째 줄: 메모 > 묶은 다른 창 > 페이스
+    // 넷째 줄: 메모 > 묶은 다른 창 > 페이스. 컨텍스트가 붙은 타일은 그 바로 오른쪽에 퍼센트만
     const pace = m ? paceOf(m, now) : undefined
-    if (t.note) text(tx, 63, fit(t.note, room), 'lab mut')
-    else if (t.other) text(tx, 63, fit(t.other, room), 'lab mut')
-    else if (pace) text(tx, 63, fit(pace.text, room), `lab ${pace.cls}`)
+    const [line4, cls4] = t.note ? [t.note, 'mut'] : t.other ? [t.other, 'mut'] : pace ? [pace.text, pace.cls] : ['', 'mut']
+    const cs = t.ctx === undefined ? '' : pctText(t.ctx)
+    const cw = cs ? textWidth(cs) + 8 : 0
+    const shown4 = line4 ? fit(line4, room - cw) : ''
+    if (shown4) text(tx, 63, shown4, `lab ${cls4}`)
+    if (t.ctx !== undefined) text(tx + (shown4 ? textWidth(shown4) + 8 : 0), 63, cs, `lab ${levelOf(t.ctx) || 'mut'}`)
   })
-  const tilesW = Math.max(1, tiles.length) * tileW
-  if (ctx) {
-    // 컨텍스트: 게이지 없이 이름과 퍼센트만
-    parts.push(`<path class="ln" fill="none" d="M${tilesW + 0.5} 6V${HEIGHT - 6}"/>`)
-    const cx0 = tilesW + 10
-    text(cx0, 26, ctx.label, 'lab mut')
-    text(cx0, 46, pctText(ctx.pct), `big ${levelOf(ctx.pct) || 'ink'}`)
-  }
-  const total = tilesW + ctxW
+  const total = Math.max(1, tiles.length) * tileW
 
   const style =
     `text{font-family:${FALLBACK_FONT}}` +
