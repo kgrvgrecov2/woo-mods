@@ -1,4 +1,4 @@
-// usage-band: 프롬프트 바로 위 띠에 Claude와 Codex 사용량을 보여 주는 mod.
+// usage-band: 프롬프트 바로 위 띠에 Claude·Codex·Gemini 사용량을 보여 주는 mod.
 //
 //   Claude  5시간 █▌░░░░░░░░  3% 3시간 5분 후   주간 ███████▋░░ 77% 1일 13시간 후   Fable ██████████ 100% 1일 후   컨텍스트 19%
 //   Codex                                     주간 ████░░░░░░ 40% 4일 19시간 후                                  39분 전 기록
@@ -12,12 +12,14 @@
 // (429 등) 알려 준 만큼 쉬었다 다시 받는다. 못 받은 까닭은 저장소 claudeFetch에 남기고 띠의 메모에도 붙인다.
 // API를 못 쓰면(로그인 없음·게이트웨이) 상태줄이 남긴 캐시 파일로 대신한다. Codex 수치는 Codex CLI의 앱 서버에
 // 물어서(hooks/codex-limits.mjs, 공식 경로) 받고, 그게 안 되면 Codex가 이 PC에 남긴 세션 기록에서 읽는다.
+// Gemini 수치는 Antigravity CLI에 `agy usage --json`으로 5분마다 물어서(gemini.ts) 받고, agy가 없으면 줄을 만들지 않는다.
 // /usagebar 로 두 줄 → 한 줄 → 숨김을 돌아가며 바꾼다.
 
 import type { EngineInterface, Register, SessionRateLimit } from 'claude-code'
 
 import { parseClaudeCache, type ClaudeCache } from './claude-cache'
 import { effectivePct, lastSnapshot, snapshotFromAppServer, type CodexSnapshot } from './codex'
+import { snapshotFromAgy, type GeminiSnapshot } from './gemini'
 import { agoText, BAR_WIDTH, barParts, colorFor, columnsOf, cellWidth, padCells, padCellsStart, pctText, resetText, type BandRow, type Meter } from './format'
 import { panelSvg } from './panel'
 
@@ -44,6 +46,7 @@ const CLAUDE_LABEL: Record<string, string> = {
 }
 const CLAUDE_COLOR = '#d97757'
 const CODEX_COLOR = '#3b6fe0'
+const GEMINI_COLOR = '#8e6cef'
 const STALE_MS = 15 * 60_000 // 캐시가 이보다 오래되면 "몇 분 전"을 붙인다
 // 사용량 API: Claude Code의 /usage 와 같은 곳. 자격 증명은 엔진이 핸들로 붙이므로 mod는 토큰을 보지 않는다
 const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage'
@@ -54,6 +57,8 @@ const FAIL_RETRY_MS = 5 * 60_000 // 사용량 API가 거절하거나(429·5xx) �
 const SHARED_FRESH_MS = 50_000 // 다른 세션이 이 안에 받아 둔 값이 저장소에 있으면 직접 받지 않는다
 const CODEX_LIVE_GAP_MS = 30_000 // Codex 앱 서버에는 이보다 자주 묻지 않는다
 const CODEX_LIVE_RETRY_MS = 10 * 60_000 // 앱 서버를 못 띄우면(node·codex 없음) 이만큼 뒤에 다시 해 본다
+const GEMINI_GAP_MS = 5 * 60_000 // `agy usage`는 한 번에 10초쯤 걸려서 이보다 자주 묻지 않는다(세션끼리 나눠 쓴다)
+const GEMINI_RETRY_MS = 30 * 60_000 // agy가 없거나 답을 못 읽으면 이만큼 뒤에 다시 해 본다
 
 // 모듈 상태(다시 불러오면 처음부터; 남길 값은 $.store에)
 let layout: Layout = 'full'
@@ -73,6 +78,10 @@ let failUntil = 0 // 사용량 API가 거절한 뒤 이때까지는 다시 받�
 let lastFetch: FetchNote | undefined // 사용량 API를 마지막으로 받으려 한 결과
 let lastCodexLiveAt = 0 // Codex 앱 서버에 마지막으로 물은 때
 let codexLiveDownUntil = 0 // 이때까지는 앱 서버 대신 세션 기록만 읽는다
+let gemini: GeminiSnapshot | undefined
+let isReadingGemini = false
+let lastGeminiAt = 0 // agy에 마지막으로 물은 때
+let geminiDownUntil = 0 // 이때까지는 agy에 묻지 않는다
 let lastBandSize = ''
 let sessionTag = '' // 이 세션의 ID 앞 8자: 여러 세션이 같은 저장소를 쓰므로 기록에 누가 썼는지 남긴다
 // 이미 읽은 기록 파일: 크기·수정 시각이 같으면 다시 읽지 않는다
@@ -182,6 +191,36 @@ async function readCodexLive($: EngineInterface): Promise<CodexSnapshot | undefi
   } catch {
     codexLiveDownUntil = now + CODEX_LIVE_RETRY_MS // node나 codex가 없거나 시험 엔진
     return undefined
+  }
+}
+
+/** Gemini 한도를 Antigravity CLI(`agy usage --json`)에 묻는다. 다른 세션이 방금 받아 둔 값이 있으면 그것을 쓴다 */
+async function refreshGemini($: EngineInterface) {
+  if (isReadingGemini) return
+  const now = await $.clock.now()
+  if (now < geminiDownUntil || now - lastGeminiAt < GEMINI_GAP_MS) return
+  isReadingGemini = true
+  try {
+    const shared = (await $.store.get('gemini')) as GeminiSnapshot | undefined
+    if (shared && typeof shared.at === 'number' && now - shared.at < GEMINI_GAP_MS) {
+      gemini = shared
+      lastGeminiAt = shared.at
+      return
+    }
+    lastGeminiAt = now
+    const r = await $.process.run(['agy', 'usage', '--json'], { timeoutMs: 30_000 })
+    const snap = r.exitCode === 0 ? snapshotFromAgy(r.stdout, now) : undefined
+    if (!snap) {
+      geminiDownUntil = now + GEMINI_RETRY_MS
+      return
+    }
+    gemini = snap
+    await $.store.set('gemini', snap)
+  } catch {
+    geminiDownUntil = now + GEMINI_RETRY_MS // agy가 없거나 시험 엔진
+  } finally {
+    isReadingGemini = false
+    redraw($)
   }
 }
 
@@ -337,16 +376,18 @@ export const register: Register = (on, options) => {
     }
     const savedCodex = (await $.store.get('codex')) as CodexSnapshot | undefined
     if (savedCodex && typeof savedCodex.at === 'number') codex = savedCodex
+    const savedGemini = (await $.store.get('gemini')) as GeminiSnapshot | undefined
+    if (savedGemini && typeof savedGemini.at === 'number') gemini = savedGemini
     const savedCache = (await $.store.get('claudeCache')) as ClaudeCache | undefined
     if (savedCache && typeof savedCache.at === 'number' && Array.isArray(savedCache.scoped)) claudeCache = savedCache
 
     const usage = await $.session.usage()
     await takeClaude($, usage.rateLimits, usage.context.percent)
 
-    void refreshClaudeCache($).then(() => refreshCodex($))
+    void refreshClaudeCache($).then(() => refreshCodex($)).then(() => refreshGemini($))
     $.clock.every(60_000, () => {
       // 사용량 API·Codex 기록 다시 받기 + 남은 시간 글자 갱신
-      void refreshClaudeCache($).then(() => refreshCodex($))
+      void refreshClaudeCache($).then(() => refreshCodex($)).then(() => refreshGemini($))
     })
 
     try {
@@ -370,7 +411,7 @@ export const register: Register = (on, options) => {
   // 한 턴이 끝나면 사용량 API(30초 간격 안이면 건너뜀)와 Codex 쪽도 한 번 더 받는다
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
-    if (!e.agentId) void refreshClaudeCache($).then(() => refreshCodex($))
+    if (!e.agentId) void refreshClaudeCache($).then(() => refreshCodex($)).then(() => refreshGemini($))
     return result
   })
 
@@ -518,7 +559,7 @@ export const register: Register = (on, options) => {
   })
 }
 
-/** 지금 가진 수치로 Claude 줄과 Codex 줄을 만든다. 열: 5시간 · 주간 · 모델별 주간… */
+/** 지금 가진 수치로 Claude 줄, Codex 줄, (agy가 있으면) Gemini 줄을 만든다. 열: 5시간 · 주간 · 모델별 주간… */
 function rowsOf(now: number): BandRow[] {
   const at = (w: { pct: number; resetsAtMs?: number } | undefined, label: string): Meter =>
     w ? { label, pct: effectivePct({ pct: w.pct, resetsAtMs: w.resetsAtMs }, now) ?? 0, resetsAtMs: w.resetsAtMs } : { label }
@@ -565,5 +606,16 @@ function rowsOf(now: number): BandRow[] {
     // 앱 서버에서 방금 받은 값에는 "몇 분 전 기록"을 붙이지 않는다(15분 넘게 못 받았으면 붙인다)
     note: !codex ? '이 PC에 Codex 사용 기록이 없어요' : codex.source === 'live' && now - codex.at < STALE_MS ? undefined : codex.at ? `${agoText(now - codex.at)} 기록` : undefined,
   }
-  return [claudeRow, codexRow]
+  // Gemini: agy가 답한 적이 있을 때만 줄을 만든다(agy를 안 쓰는 PC에는 줄이 없다)
+  const rows = [claudeRow, codexRow]
+  if (gemini?.short || gemini?.week) {
+    rows.push({
+      name: 'Gemini',
+      color: GEMINI_COLOR,
+      meters: [gemini.short ? at(gemini.short, '5시간') : undefined, gemini.week ? at(gemini.week, '주간') : undefined],
+      note: now - gemini.at > STALE_MS ? `${agoText(now - gemini.at)} 기록` : undefined,
+      single: true,
+    })
+  }
+  return rows
 }

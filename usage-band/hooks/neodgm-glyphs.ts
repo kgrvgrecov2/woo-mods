@@ -124,7 +124,6 @@ export const GLYPHS: Record<string, readonly [number, string]> = {
   '꾸': [16, 'M2 -10h5v6h-1v1h-2v-1h1v-5h-3zM9 -10h5v6h-1v1h-2v-1h1v-5h-3zM1 -3h14v1h-6v4h-2v-4h-6z'],
   '다': [16, 'M1 -10h7v1h-5v9h3v-1h2v1h-1v1h-5v-1h-1zM11 -11h2v6h3v1h-3v6h-2z'],
   '답': [16, 'M1 -11h8v1h-6v5h6v1h-7v-1h-1zM11 -11h2v3h3v1h-3v3h-2zM2 -3h2v2h7v-2h2v4h-1v1h-9v-1h-1zM4 0v1h7v-1z'],
-  '대': [16, 'M1 -10h7v1h-5v9h3v-1h2v1h-1v1h-5v-1h-1zM10 -11h2v6h1v-6h2v13h-2v-6h-1v6h-2z'],
   '도': [16, 'M2 -10h12v1h-10v5h10v1h-11v-1h-1zM1 0h6v-3h2v3h6v1h-14z'],
   '두': [16, 'M2 -10h12v1h-10v3h10v1h-11v-1h-1zM1 -3h14v1h-6v4h-2v-4h-6z'],
   '뒤': [16, 'M1 -10h8v1h-6v3h6v1h-7v-1h-1zM1 -4h11v-7h2v13h-2v-5h-6v5h-2v-5h-3z'],
@@ -174,6 +173,5 @@ export const GLYPHS: Record<string, readonly [number, string]> = {
   '트': [16, 'M2 -10h12v1h-10v2h9v1h-9v2h10v1h-11v-1h-1zM1 0h14v1h-14z'],
   '패': [16, 'M1 -10h7v1h-1v9h1v1h-7v-1h1v-9h-1zM4 -9v9h1v-9zM10 -11h2v6h1v-6h2v13h-2v-6h-1v6h-2z'],
   '한': [16, 'M1 -10h3v-1h2v1h3v1h-2v1h2v3h-2v1h-4v-1h-2v-3h2v-1h-2zM3 -7v1h1v1h2v-1h1v-1h-1v-1h-2v1zM11 -11h2v3h3v1h-3v3h-2zM2 -3h2v4h9v1h-10v-1h-1z'],
-  '화': [16, 'M1 -10h3v-1h2v1h3v1h-2v1h1v1h1v2h-1v1h-1v1h-4v-1h-1v-1h-1v-2h1v-1h1v-1h-2zM3 -7v2h1v1h2v-1h1v-2h-1v-1h-2v1zM1 0h3v-3h2v3h5v-11h2v6h3v1h-3v6h-2v-1h-10z'],
   '후': [16, 'M2 -10h5v-1h2v1h5v1h-2v1h2v3h-2v1h-8v-1h-2v-3h2v-1h-2zM4 -7v1h1v1h6v-1h1v-1h-1v-1h-6v1zM1 -3h14v1h-6v4h-2v-4h-6z'],
 }
