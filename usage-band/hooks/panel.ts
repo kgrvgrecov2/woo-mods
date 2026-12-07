@@ -1,19 +1,21 @@
 // 데스크톱 앱용 사용량 패널: 회색 띠 안에 한도마다 타일 하나씩 가로로 늘어놓은 SVG 한 장.
 //
-//   ┌──────┐ Claude 주간    │ ┌──────┐ Claude Fable   │ ┌──────┐ Claude 컨텍스트 │ ┌──────┐ Codex 주간
-//   │  ╲   │ 61%            │ │  ╲   │ 91%            │ │      │ 19%             │ │ │    │ 0%
-//   │   ●  │ ↻ 3일 22시간   │ │   ●  │ ↻ 3일 22시간   │ │      │ 이 대화         │ │ ●    │ ↻ 7일
-//   └──────┘ +17 빠름       │ └──────┘ +47 빠름       │ └──────┘                 │ └──────┘ 39분 전 기록
+//   ┌──────┐ Claude 주간    │ ┌──────┐ Claude Fable   │ ┌──────┐ Codex 주간     │ ┌──────┐ Gemini 5시간
+//   │  ╲   │ 61%            │ │  ╲   │ 91%            │ │ │    │ 0%             │ │  /   │ 4%
+//   │   ●  │ ↻ 3일 22시간   │ │   ●  │ ↻ 3일 22시간   │ │ ●    │ ↻ 7일          │ │ ●    │ ↻ 4시간 49분
+//   └──────┘ +17 빠름   19% │ └──────┘ +47 빠름       │ └──────┘ 39분 전 기록   │ └──────┘ 주간 4%
 //
 // 게이지는 둥근 정사각형: 위쪽 가운데에서 시계 방향으로 칸이 LED처럼 찬다. 가운데 바늘은 계기판 침처럼 "지금까지
 // 흐른 시간"(5시간 창은 5시간, 주간은 7일 기준)을 가리킨다. 찬 칸이 바늘보다 앞서면 빨리 쓰는 중이다.
 // 오른쪽 네 줄: 누구의 어느 한도인지 · 퍼센트 · 다시 차는 때까지 · 페이스(쓴 양 - 흐른 시간). 메모(옛 기록·못 받는
 // 까닭)가 있으면 페이스 자리에 쓴다. 메모는 뭔가 어긋났을 때만 생기므로 먼저 보여야 한다.
 // 색으로 나누는 것:
-//   · 누구 한도인지: 이름(Claude 클레이, Codex 코발트)과 게이지
+//   · 누구 한도인지: 이름(Claude 클레이, Codex 코발트, Gemini 보라)과 게이지
 //   · 얼마나 썼는지: 60% 이상 주황, 80% 이상 빨강(퍼센트와 게이지 모두)
 //   · 페이스: 5 넘게 앞서면 주황, 5 넘게 뒤지면 초록
-// 수치가 없는 한도(Codex에 5시간 창이 없을 때 등)는 타일을 만들지 않는다.
+// 수치가 없는 한도(Codex에 5시간 창이 없을 때 등)는 타일을 만들지 않는다. Gemini는 타일 하나로 묶어 더 많이 쓴 창을
+// 게이지로 보이고 다른 창은 넷째 줄에 쓴다. 컨텍스트(이 대화가 쓴 몫)는 Claude 것이라 Claude 주간 타일 넷째 줄
+// 오른쪽 끝에 퍼센트로만 붙인다.
 //
 // 글꼴은 Neo둥근모(도트). 앱은 이 SVG를 그림으로 그리는데 그림 SVG에는 글꼴(@font-face)을 넣을 수 없어서, 글자를
 // 윤곽 경로(neodgm-glyphs.ts, tools/make_glyphs.py)로 그린다. 그래서 어느 PC에서나 같은 모양이고 너비도 정확히 잰다.
@@ -28,7 +30,6 @@ const PAD_X = 7
 const GAP = 8 // 게이지와 글자 사이
 const G_MAX = 60 // 게이지 한 변(타일이 좁으면 준다)
 const G_SEGS = 24
-const MAX_TILES = 5
 export const WIDTH = 740
 
 /** 글자 크기(px): 퍼센트는 도트 하나가 1px인 16, 나머지는 12 */
@@ -36,7 +37,7 @@ const SIZE = { big: 16, lab: 12 } as const
 type Kind = keyof typeof SIZE
 
 /** 누구 한도인지: 게이지·이름 색 클래스 */
-const PROVIDER: Record<string, string> = { Claude: 'cl', Codex: 'cx' }
+const PROVIDER: Record<string, string> = { Claude: 'cl', Codex: 'cx', Gemini: 'gm' }
 
 /** 얼마나 썼는지: 퍼센트·게이지 색 클래스(낮으면 공급자 색) */
 const levelOf = (pct: number) => (pct >= 80 ? 'hi' : pct >= 60 ? 'warn' : '')
@@ -191,17 +192,23 @@ function gauge(x: number, y: number, g: number, pct: number | undefined, elapsed
 }
 
 /** 타일 하나: 누구의 어느 한도인지와 그 수치 */
-type Tile = { who: string; what: string; prov: string; pct?: number; meter?: Meter; line3?: string; note?: string }
+type Tile = { who: string; what: string; prov: string; pct?: number; meter?: Meter; note?: string; other?: string; ctx?: number }
 
-/** 줄을 타일로: 수치가 있는 한도마다 하나, 그다음 컨텍스트. 수치가 하나도 없는 줄은 메모를 보일 타일 하나 */
+/** 줄을 타일로: 수치가 있는 한도마다 하나(single 줄은 하나로 묶어서). 수치가 하나도 없는 줄은 메모를 보일 타일 하나 */
 export function tilesOf(rows: BandRow[]): Tile[] {
-  const meters: Tile[] = []
-  const contexts: Tile[] = []
+  const tiles: Tile[] = []
   for (const r of rows) {
     const prov = PROVIDER[r.name] ?? 'cl'
-    const mine: Tile[] = r.meters
-      .filter((m): m is Meter => m?.pct !== undefined)
-      .map(m => ({ who: r.name, what: labelOf(m), prov, pct: m.pct, meter: m }))
+    const shown = r.meters.filter((m): m is Meter & { pct: number } => m?.pct !== undefined)
+    let mine: Tile[]
+    if (r.single && shown.length > 1) {
+      // 더 많이 쓴 창(같으면 주간)을 게이지로, 나머지는 "5시간 4%"처럼 넷째 줄에
+      const main = shown.reduce((a, b) => (b.pct > a.pct || (b.pct === a.pct && b.label === '주간') ? b : a))
+      const other = shown.filter(m => m !== main).map(m => `${m.label} ${pctText(m.pct)}`).join(' · ')
+      mine = [{ who: r.name, what: labelOf(main), prov, pct: main.pct, meter: main, other }]
+    } else {
+      mine = shown.map(m => ({ who: r.name, what: labelOf(m), prov, pct: m.pct, meter: m }))
+    }
     if (r.note) {
       const note = r.note.replace(/ 기록(?= ·|$)/, '')
       // 메모가 어느 한도 이름으로 시작하면(예: "Fable 16분 전 · API 429") 그 타일에, 아니면 첫 타일에 붙인다
@@ -209,11 +216,12 @@ export function tilesOf(rows: BandRow[]): Tile[] {
       if (owner) owner.note = owner.meter && note.startsWith(`${owner.what} `) ? note.slice(owner.what.length + 1) : note
       else mine.push({ who: r.name, what: r.meters.find(m => m)?.label ?? '주간', prov, note })
     }
-    meters.push(...mine)
-    if (r.tail) contexts.push({ who: r.name, what: r.tail.label, prov, pct: r.tail.pct, line3: '이 대화' })
+    // 컨텍스트: 그 줄의 주간 타일(없으면 첫 타일)에 붙인다
+    const ctxOwner = mine.find(t => t.what === '주간' && t.meter) ?? mine[0]
+    if (r.tail && ctxOwner) ctxOwner.ctx = r.tail.pct
+    tiles.push(...mine)
   }
-  // 자리가 모자라면 컨텍스트부터 뺀다
-  return [...meters, ...contexts].slice(0, Math.max(MAX_TILES, meters.length))
+  return tiles
 }
 
 export function panelSvg(rows: BandRow[], now: number, width = WIDTH): { svg: string; width: number; height: number } {
@@ -248,21 +256,26 @@ export function panelSvg(rows: BandRow[], now: number, width = WIDTH): { svg: st
     if (m && m.resetsAtMs !== undefined && m.resetsAtMs > now) {
       parts.push(resetIcon(tx, 47))
       text(tx + 12.5, 47, fit(untilText(m.resetsAtMs - now), room - 12.5), 'lab mut')
-    } else if (t.line3) text(tx, 47, fit(t.line3, room), 'lab mut')
+    }
+    // 넷째 줄: 메모 > 묶은 다른 창 > 페이스. 컨텍스트가 붙은 타일은 그 바로 오른쪽에 퍼센트만
     const pace = m ? paceOf(m, now) : undefined
-    if (t.note) text(tx, 63, fit(t.note, room), 'lab mut')
-    else if (pace) text(tx, 63, fit(pace.text, room), `lab ${pace.cls}`)
+    const [line4, cls4] = t.note ? [t.note, 'mut'] : t.other ? [t.other, 'mut'] : pace ? [pace.text, pace.cls] : ['', 'mut']
+    const cs = t.ctx === undefined ? '' : pctText(t.ctx)
+    const cw = cs ? textWidth(cs) + 8 : 0
+    const shown4 = line4 ? fit(line4, room - cw) : ''
+    if (shown4) text(tx, 63, shown4, `lab ${cls4}`)
+    if (t.ctx !== undefined) text(tx + (shown4 ? textWidth(shown4) + 8 : 0), 63, cs, `lab ${levelOf(t.ctx) || 'mut'}`)
   })
   const total = Math.max(1, tiles.length) * tileW
 
   const style =
     `text{font-family:${FALLBACK_FONT}}` +
-    `.ink{fill:#2b2420}.mut,.icoF{fill:#7a7066}.faint{fill:#a8a096}.cl{fill:#d0643c}.cx{fill:#3a68c8}.warn{fill:#c8800c}.hi{fill:#cc3f33}.ok{fill:#3f7d4e}` +
-    `.trk{stroke:#2b2420;stroke-opacity:.12}.scl{stroke:#d0643c}.scx{stroke:#3a68c8}.swarn{stroke:#c8800c}.shi{stroke:#cc3f33}` +
+    `.ink{fill:#2b2420}.mut,.icoF{fill:#7a7066}.faint{fill:#a8a096}.cl{fill:#d0643c}.cx{fill:#3a68c8}.gm{fill:#7b55d6}.warn{fill:#c8800c}.hi{fill:#cc3f33}.ok{fill:#3f7d4e}` +
+    `.trk{stroke:#2b2420;stroke-opacity:.12}.scl{stroke:#d0643c}.scx{stroke:#3a68c8}.sgm{stroke:#7b55d6}.swarn{stroke:#c8800c}.shi{stroke:#cc3f33}` +
     `.nd{fill:#1a1410}.tick{stroke:#2b2420;stroke-opacity:.35}.ln{stroke:#2b2420;stroke-opacity:.12;stroke-width:1}` +
     `@media (prefers-color-scheme:dark){.ink{fill:#f3ead8}.mut,.icoF{fill:#a89f8e}.faint{fill:#76705f}` +
-    `.cl{fill:#e8875f}.cx{fill:#6fa3f0}.warn{fill:#f0b040}.hi{fill:#f07060}.ok{fill:#7fbf8e}` +
-    `.trk{stroke:#f3ead8;stroke-opacity:.14}.scl{stroke:#e8875f}.scx{stroke:#6fa3f0}.swarn{stroke:#f0b040}.shi{stroke:#f07060}` +
+    `.cl{fill:#e8875f}.cx{fill:#6fa3f0}.gm{fill:#b394f5}.warn{fill:#f0b040}.hi{fill:#f07060}.ok{fill:#7fbf8e}` +
+    `.trk{stroke:#f3ead8;stroke-opacity:.14}.scl{stroke:#e8875f}.scx{stroke:#6fa3f0}.sgm{stroke:#b394f5}.swarn{stroke:#f0b040}.shi{stroke:#f07060}` +
     `.nd{fill:#fff6e6}.tick{stroke:#f3ead8;stroke-opacity:.4}.ln{stroke:#f3ead8}}`
   const defs = [...used].map(ch => `<path id="${glyphId(ch)}" d="${GLYPHS[ch]?.[1]}"/>`).join('')
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${total}" height="${HEIGHT}" viewBox="0 0 ${total} ${HEIGHT}"><style>${style}</style><defs>${defs}</defs>${parts.join('')}</svg>`

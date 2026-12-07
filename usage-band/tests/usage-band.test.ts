@@ -4,6 +4,7 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 import { effectivePct, lastSnapshot, parseLine } from '../hooks/codex'
 import { parseClaudeCache } from '../hooks/claude-cache'
 import { bar, cellWidth, untilText, type BandRow } from '../hooks/format'
+import { snapshotFromAgy } from '../hooks/gemini'
 import { panelSvg } from '../hooks/panel'
 
 // 2026-10-02 09:00 UTC
@@ -93,7 +94,7 @@ describe('codex rollout parsing', () => {
     expect(untilText(3 * 86400_000 + 4 * 3600_000)).toBe('3일 4시간')
   })
 
-  test('desktop panel: one tile per limit with a figure, named "Claude 주간"; context comes last and goes first when tiles run out', () => {
+  test('desktop panel: one tile per limit with a figure, named "Claude 주간"; Gemini is one tile; context is a percent on the Claude weekly tile', () => {
     const now = Date.parse('2026-12-04T00:00:00Z')
     const week = now + 3 * 86400_000
     // 타일 이름(<g aria-label="Claude 주간">)을 그린 차례대로
@@ -105,15 +106,55 @@ describe('codex rollout parsing', () => {
       meters: [{ label: '5시간', pct: five, resetsAtMs: now + 3600_000 }, { label: '주간', pct: 61, resetsAtMs: week }, { label: 'Fable', pct: 91, resetsAtMs: week }],
       tail: { label: '컨텍스트', pct: 19 },
     })
+    const gemini = (five: number, wk: number): BandRow => ({
+      name: 'Gemini',
+      color: '#8e6cef',
+      single: true,
+      meters: [{ label: '5시간', pct: five, resetsAtMs: now + 3600_000 }, { label: '주간', pct: wk, resetsAtMs: week }],
+    })
 
-    // 5시간 수치가 없으면 그 타일을 만들지 않고, 컨텍스트는 한도 타일 뒤에 온다
-    expect(tiles(panelSvg([claude(), codex], now).svg)).toEqual(['Claude 주간', 'Claude Fable', 'Codex 주간', 'Claude 컨텍스트'])
-    expect(tiles(panelSvg([claude(30), codex], now).svg)).toEqual(['Claude 5시간', 'Claude 주간', 'Claude Fable', 'Codex 주간', 'Claude 컨텍스트'])
-    // 한도가 다섯을 넘기면 컨텍스트를 뺀다
-    const codexBoth: BandRow = { ...codex, meters: [{ label: '5시간', pct: 12, resetsAtMs: now + 3600_000 }, codex.meters[1]] }
-    expect(tiles(panelSvg([claude(30), codexBoth], now).svg)).toEqual(['Claude 5시간', 'Claude 주간', 'Claude Fable', 'Codex 5시간', 'Codex 주간'])
-    // 모든 타일이 띠 너비 안에 든다
-    expect(panelSvg([claude(30), codexBoth], now).width).toBeLessThanOrEqual(740)
+    // 5시간 수치가 없으면 그 타일을 만들지 않는다. 컨텍스트는 타일이 아니라 Claude 주간 타일 아랫줄의 퍼센트
+    const now4 = panelSvg([claude(), codex], now).svg
+    expect(tiles(now4)).toEqual(['Claude 주간', 'Claude Fable', 'Codex 주간'])
+    expect(now4).not.toContain('컨텍스트')
+    expect(now4).toContain('aria-label="19%"')
+    // Gemini는 타일 하나: 더 많이 쓴 창이 게이지, 다른 창은 아랫줄
+    const withGemini = panelSvg([claude(30), codex, gemini(72, 35)], now).svg
+    expect(tiles(withGemini)).toEqual(['Claude 5시간', 'Claude 주간', 'Claude Fable', 'Codex 주간', 'Gemini 5시간'])
+    expect(withGemini).toContain('aria-label="주간 35%"')
+    expect(tiles(panelSvg([claude(), codex, gemini(4, 4)], now).svg)).toContain('Gemini 주간') // 같으면 주간
+    // 모든 칸이 띠 너비 안에 든다
+    expect(panelSvg([claude(30), codex, gemini(72, 35)], now).width).toBeLessThanOrEqual(740)
+  })
+
+  test('agy usage --json: remaining fraction becomes used percent; an unused window has no reset time', () => {
+    const at = Date.parse('2026-12-07T12:00:00Z')
+    const stdout = JSON.stringify({
+      status: 'SUCCESS',
+      command: {
+        name: 'usage',
+        data: {
+          groups: [
+            {
+              name: 'Gemini Models',
+              buckets: [
+                { id: 'gemini-weekly', window: 'weekly', remaining_fraction: 0.9638, reset_time: '2026-12-14T12:02:05Z' },
+                { id: 'gemini-5h', window: '5h', remaining_fraction: 0.28, reset_time: '1970-01-01T00:00:00Z' },
+              ],
+            },
+            { name: 'Claude and GPT models', buckets: [{ id: '3p-weekly', window: 'weekly', remaining_fraction: 0.5, reset_time: '2026-12-14T12:02:05Z' }] },
+          ],
+        },
+      },
+    })
+    const snap = snapshotFromAgy(stdout, at)
+    expect(snap?.at).toBe(at)
+    expect(Math.round(snap?.week?.pct ?? -1)).toBe(4)
+    expect(snap?.week?.resetsAtMs).toBe(Date.parse('2026-12-14T12:02:05Z'))
+    expect(Math.round(snap?.short?.pct ?? -1)).toBe(72)
+    expect(snap?.short?.resetsAtMs).toBeUndefined()
+    expect(snapshotFromAgy('not json', at)).toBeUndefined()
+    expect(snapshotFromAgy(JSON.stringify({ command: { data: { groups: [] } } }), at)).toBeUndefined()
   })
 })
 
@@ -159,13 +200,22 @@ function windowsPc(
     /** `status`/`headers`: the API answers that instead of 200 (a 429 with Retry-After, say) */
     api?: { calls: number; first?: { url: string; init?: Record<string, unknown> }; text?: string; status?: number; headers?: Record<string, string> }
     codexLive?: { calls: number; argv?: readonly string[] }
+    /** `agy usage --json` answers this (an agy that is installed); without it agy is missing */
+    gemini?: { calls: number; stdout: string }
     /** what the plugin's store holds at the start (another session's figures, say) */
     store?: Record<string, unknown>
   } = {},
 ) {
-  if (options.codexLive) {
+  if (options.codexLive || options.gemini) {
     const live = options.codexLive
+    const agy = options.gemini
     on('process.run', ($, e) => {
+      if (e.argv[0] === 'agy') {
+        if (!agy) throw new Error('agy: not found')
+        agy.calls += 1
+        return { value: { exitCode: 0, stdout: agy.stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+      }
+      if (!live) throw new Error(`${e.argv[0]}: not found`)
       live.calls += 1
       live.argv ??= e.argv
       const answer = { ok: true, at: NOW, result: { rateLimits: { limitId: 'codex', primary: { usedPercent: 7, windowDurationMins: 10080, resetsAt: SEC(NOW + 5 * 86400_000) }, secondary: null, planType: 'prolite' } } }
@@ -233,7 +283,7 @@ describe('the band', () => {
       expect(text).toContain('Claude')
       expect(text).toContain('42%')
       expect(text).toContain('2시간 13분')
-      expect(text).toContain('컨텍스트')
+      if (surface === 'terminal') expect(text).toContain('컨텍스트') // 패널은 Claude 주간 타일에 퍼센트만
       expect(text).toContain('35%')
       expect(text).toContain('Codex')
       expect(text).toContain('12%')
@@ -362,6 +412,47 @@ describe('the band', () => {
     expect(live.argv?.[0]).toBe('node')
     expect(String(live.argv?.[1])).toContain('codex-limits.mjs')
     expect(live.calls).toBe(1)
+  })
+
+  test('Gemini limits come from agy usage once, show as a third row, and are shared through the store', async ($, on) => {
+    const stdout = JSON.stringify({
+      command: {
+        name: 'usage',
+        data: {
+          groups: [
+            {
+              name: 'Gemini Models',
+              buckets: [
+                { window: 'weekly', remaining_fraction: 0.6, reset_time: new Date(NOW + 5 * 86400_000).toISOString() },
+                { window: '5h', remaining_fraction: 0.88, reset_time: new Date(NOW + 3 * 3600_000).toISOString() },
+              ],
+            },
+          ],
+        },
+      },
+    })
+    const agy = { calls: 0, stdout }
+    const clock = windowsPc(on, { gemini: agy })
+    await $.session.start({ surface: 'terminal', isInteractive: true, cwd: 'C:\work' })
+    for (let i = 0; i < 30 && !textOf(await $.ui.render(BAND('terminal'))).includes('Gemini'); i++) await clock.settle()
+    const text = textOf(await $.ui.render(BAND('terminal')))
+    expect(text).toContain('Gemini')
+    expect(text).toContain('40%')
+    expect(text).toContain('12%')
+    const desktop = allOf(await $.ui.render(BAND('desktop')))
+    expect(desktop).toContain('aria-label=\\"Gemini 주간\\"') // 더 많이 쓴 주간이 게이지
+    expect(desktop).toContain('aria-label=\\"5시간 12%\\"')
+    // 1분마다 띠를 고쳐도 agy에는 5분에 한 번만 묻는다
+    await clock.advance(60_000)
+    await clock.settle()
+    expect(agy.calls).toBe(1)
+  })
+
+  test('without agy there is no Gemini row', async ($, on) => {
+    const clock = windowsPc(on, { gemini: undefined, codexLive: { calls: 0 } })
+    await $.session.start({ surface: 'terminal', isInteractive: true, cwd: 'C:\work' })
+    await clock.settle()
+    expect(textOf(await $.ui.render(BAND('terminal')))).not.toContain('Gemini')
   })
 
   test('/usagebar cycles to one line, then hides', async ($, on) => {
