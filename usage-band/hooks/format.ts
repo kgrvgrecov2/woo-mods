@@ -18,7 +18,7 @@ export type BandRow = {
   /** 줄 끝: 컨텍스트 같은 값 하나와 흐린 메모 */
   tail?: { label: string; pct: number }
   note?: string
-  /** 데스크톱 패널에서 타일 하나로 묶는다: 더 많이 쓴 창을 게이지로, 다른 창은 아랫줄에 */
+  /** 데스크톱 패널에서 타일 하나로 묶는다: 주간을 게이지로, 다른 창은 아랫줄에 */
   single?: boolean
 }
 
