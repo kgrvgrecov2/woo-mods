@@ -1,9 +1,9 @@
 // 데스크톱 앱용 사용량 패널: 회색 띠 안에 한도마다 타일 하나씩 가로로 늘어놓은 SVG 한 장.
 //
-//   ┌──────┐ Claude 주간    │ ┌──────┐ Claude Fable   │ ┌──────┐ Codex 주간     │ ┌──────┐ Gemini 5시간
+//   ┌──────┐ Claude 주간    │ ┌──────┐ Claude Fable   │ ┌──────┐ Codex 주간     │ ┌──────┐ Gemini 주간
 //   │  ╲   │ 61%            │ │  ╲   │ 91%            │ │ │    │ 0%             │ │  /   │ 4%
-//   │   ●  │ ↻ 3일 22시간   │ │   ●  │ ↻ 3일 22시간   │ │ ●    │ ↻ 7일          │ │ ●    │ ↻ 4시간 49분
-//   └──────┘ +17 빠름   19% │ └──────┘ +47 빠름       │ └──────┘ 39분 전 기록   │ └──────┘ 주간 4%
+//   │   ●  │ ↻ 3일 22시간   │ │   ●  │ ↻ 3일 22시간   │ │ ●    │ ↻ 7일          │ │ ●    │ ↻ 6일 23시간
+//   └──────┘ +17 빠름   19% │ └──────┘ +47 빠름       │ └──────┘ 39분 전 기록   │ └──────┘ 5시간 46%
 //
 // 게이지는 둥근 정사각형: 위쪽 가운데에서 시계 방향으로 칸이 LED처럼 찬다. 가운데 바늘은 계기판 침처럼 "지금까지
 // 흐른 시간"(5시간 창은 5시간, 주간은 7일 기준)을 가리킨다. 찬 칸이 바늘보다 앞서면 빨리 쓰는 중이다.
@@ -13,8 +13,8 @@
 //   · 누구 한도인지: 이름(Claude 클레이, Codex 코발트, Gemini 보라)과 게이지
 //   · 얼마나 썼는지: 60% 이상 주황, 80% 이상 빨강(퍼센트와 게이지 모두)
 //   · 페이스: 5 넘게 앞서면 주황, 5 넘게 뒤지면 초록
-// 수치가 없는 한도(Codex에 5시간 창이 없을 때 등)는 타일을 만들지 않는다. Gemini는 타일 하나로 묶어 더 많이 쓴 창을
-// 게이지로 보이고 다른 창은 넷째 줄에 쓴다. 컨텍스트(이 대화가 쓴 몫)는 Claude 것이라 Claude 주간 타일 넷째 줄
+// 수치가 없는 한도(Codex에 5시간 창이 없을 때 등)는 타일을 만들지 않는다. Gemini는 타일 하나로 묶어 주간을
+// 게이지로 보이고 5시간은 넷째 줄에 쓴다. 컨텍스트(이 대화가 쓴 몫)는 Claude 것이라 Claude 주간 타일 넷째 줄
 // 오른쪽 끝에 퍼센트로만 붙인다.
 //
 // 글꼴은 Neo둥근모(도트). 앱은 이 SVG를 그림으로 그리는데 그림 SVG에는 글꼴(@font-face)을 넣을 수 없어서, 글자를
@@ -192,7 +192,7 @@ function gauge(x: number, y: number, g: number, pct: number | undefined, elapsed
 }
 
 /** 타일 하나: 누구의 어느 한도인지와 그 수치 */
-type Tile = { who: string; what: string; prov: string; pct?: number; meter?: Meter; note?: string; other?: string; ctx?: number }
+type Tile = { who: string; what: string; prov: string; pct?: number; meter?: Meter; note?: string; other?: { label: string; pct: number }; ctx?: number }
 
 /** 줄을 타일로: 수치가 있는 한도마다 하나(single 줄은 하나로 묶어서). 수치가 하나도 없는 줄은 메모를 보일 타일 하나 */
 export function tilesOf(rows: BandRow[]): Tile[] {
@@ -201,11 +201,11 @@ export function tilesOf(rows: BandRow[]): Tile[] {
     const prov = PROVIDER[r.name] ?? 'cl'
     const shown = r.meters.filter((m): m is Meter & { pct: number } => m?.pct !== undefined)
     let mine: Tile[]
-    if (r.single && shown.length > 1) {
-      // 더 많이 쓴 창(같으면 주간)을 게이지로, 나머지는 "5시간 4%"처럼 넷째 줄에
-      const main = shown.reduce((a, b) => (b.pct > a.pct || (b.pct === a.pct && b.label === '주간') ? b : a))
-      const other = shown.filter(m => m !== main).map(m => `${m.label} ${pctText(m.pct)}`).join(' · ')
-      mine = [{ who: r.name, what: labelOf(main), prov, pct: main.pct, meter: main, other }]
+    // single 줄: 주간(없으면 첫 창)을 게이지로, 나머지는 "5시간 46%"처럼 넷째 줄에
+    const main = shown.find(m => m.label === '주간') ?? shown[0]
+    if (r.single && main && shown.length > 1) {
+      const rest = shown.find(m => m !== main)
+      mine = [{ who: r.name, what: labelOf(main), prov, pct: main.pct, meter: main, other: rest && { label: rest.label, pct: rest.pct } }]
     } else {
       mine = shown.map(m => ({ who: r.name, what: labelOf(m), prov, pct: m.pct, meter: m }))
     }
@@ -259,11 +259,22 @@ export function panelSvg(rows: BandRow[], now: number, width = WIDTH): { svg: st
     }
     // 넷째 줄: 메모 > 묶은 다른 창 > 페이스. 컨텍스트가 붙은 타일은 그 바로 오른쪽에 퍼센트만
     const pace = m ? paceOf(m, now) : undefined
-    const [line4, cls4] = t.note ? [t.note, 'mut'] : t.other ? [t.other, 'mut'] : pace ? [pace.text, pace.cls] : ['', 'mut']
     const cs = t.ctx === undefined ? '' : pctText(t.ctx)
     const cw = cs ? textWidth(cs) + 8 : 0
-    const shown4 = line4 ? fit(line4, room - cw) : ''
-    if (shown4) text(tx, 63, shown4, `lab ${cls4}`)
+    let shown4 = ''
+    if (!t.note && t.other) {
+      // 묶은 다른 창: 이름은 흐리게, 퍼센트는 얼마나 썼는지 색으로(60% 이상 주황, 80% 이상 빨강)
+      const label = `${t.other.label} `
+      shown4 = label + pctText(t.other.pct)
+      parts.push(`<g class="sub" aria-label="${esc(shown4)}">`)
+      text(tx, 63, label, 'lab mut')
+      text(tx + textWidth(label), 63, pctText(t.other.pct), `lab ${levelOf(t.other.pct) || 'mut'}`)
+      parts.push('</g>')
+    } else {
+      const [line4, cls4] = t.note ? [t.note, 'mut'] : pace ? [pace.text, pace.cls] : ['', 'mut']
+      shown4 = line4 ? fit(line4, room - cw) : ''
+      if (shown4) text(tx, 63, shown4, `lab ${cls4}`)
+    }
     if (t.ctx !== undefined) text(tx + (shown4 ? textWidth(shown4) + 8 : 0), 63, cs, `lab ${levelOf(t.ctx) || 'mut'}`)
   })
   const total = Math.max(1, tiles.length) * tileW

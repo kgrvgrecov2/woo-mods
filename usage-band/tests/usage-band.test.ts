@@ -118,11 +118,10 @@ describe('codex rollout parsing', () => {
     expect(tiles(now4)).toEqual(['Claude 주간', 'Claude Fable', 'Codex 주간'])
     expect(now4).not.toContain('컨텍스트')
     expect(now4).toContain('aria-label="19%"')
-    // Gemini는 타일 하나: 더 많이 쓴 창이 게이지, 다른 창은 아랫줄
+    // Gemini는 타일 하나: 5시간을 더 많이 썼어도 게이지는 주간, 5시간은 아랫줄
     const withGemini = panelSvg([claude(30), codex, gemini(72, 35)], now).svg
-    expect(tiles(withGemini)).toEqual(['Claude 5시간', 'Claude 주간', 'Claude Fable', 'Codex 주간', 'Gemini 5시간'])
-    expect(withGemini).toContain('aria-label="주간 35%"')
-    expect(tiles(panelSvg([claude(), codex, gemini(4, 4)], now).svg)).toContain('Gemini 주간') // 같으면 주간
+    expect(tiles(withGemini)).toEqual(['Claude 5시간', 'Claude 주간', 'Claude Fable', 'Codex 주간', 'Gemini 주간'])
+    expect(withGemini).toContain('aria-label="5시간 72%"')
     // 모든 칸이 띠 너비 안에 든다
     expect(panelSvg([claude(30), codex, gemini(72, 35)], now).width).toBeLessThanOrEqual(740)
   })
@@ -440,7 +439,7 @@ describe('the band', () => {
     expect(text).toContain('40%')
     expect(text).toContain('12%')
     const desktop = allOf(await $.ui.render(BAND('desktop')))
-    expect(desktop).toContain('aria-label=\\"Gemini 주간\\"') // 더 많이 쓴 주간이 게이지
+    expect(desktop).toContain('aria-label=\\"Gemini 주간\\"') // 게이지는 주간
     expect(desktop).toContain('aria-label=\\"5시간 12%\\"')
     // 1분마다 띠를 고쳐도 agy에는 2분에 한 번만 묻는다
     await clock.advance(60_000)
