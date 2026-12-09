@@ -59,6 +59,10 @@ const CODEX_LIVE_GAP_MS = 30_000 // Codex 앱 서버에는 이보다 자주 묻�
 const CODEX_LIVE_RETRY_MS = 10 * 60_000 // 앱 서버를 못 띄우면(node·codex 없음) 이만큼 뒤에 다시 해 본다
 const GEMINI_GAP_MS = 2 * 60_000 // `agy usage`는 한 번에 10초쯤 걸려서 이보다 자주 묻지 않는다(세션끼리 나눠 쓴다)
 const GEMINI_RETRY_MS = 30 * 60_000 // agy가 없거나 답을 못 읽으면 이만큼 뒤에 다시 해 본다
+// agy는 15분마다 자동 업데이트 프로세스를 따로 띄우는데, 그 프로세스는 창을 숨기지 않아서 Windows Terminal 창이 잠깐 깜빡인다.
+// 띠가 묻는 `agy usage`에서만 자동 업데이트를 끈다(사용자가 직접 쓰는 agy는 그대로 업데이트된다)
+// 값은 'true'여야 한다('1'은 무시됨, agy 1.5.27에서 확인)
+const AGY_ENV = { AGY_CLI_DISABLE_AUTO_UPDATE: 'true' }
 
 // 모듈 상태(다시 불러오면 처음부터; 남길 값은 $.store에)
 let layout: Layout = 'full'
@@ -208,7 +212,7 @@ async function refreshGemini($: EngineInterface) {
       return
     }
     lastGeminiAt = now
-    const r = await $.process.run(['agy', 'usage', '--json'], { timeoutMs: 30_000 })
+    const r = await $.process.run(['agy', 'usage', '--json'], { timeoutMs: 30_000, env: AGY_ENV })
     const snap = r.exitCode === 0 ? snapshotFromAgy(r.stdout, now) : undefined
     if (!snap) {
       geminiDownUntil = now + GEMINI_RETRY_MS
