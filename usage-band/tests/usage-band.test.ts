@@ -200,7 +200,7 @@ function windowsPc(
     api?: { calls: number; first?: { url: string; init?: Record<string, unknown> }; text?: string; status?: number; headers?: Record<string, string> }
     codexLive?: { calls: number; argv?: readonly string[] }
     /** `agy usage --json` answers this (an agy that is installed); without it agy is missing */
-    gemini?: { calls: number; stdout: string }
+    gemini?: { calls: number; stdout: string; env?: Record<string, string> }
     /** what the plugin's store holds at the start (another session's figures, say) */
     store?: Record<string, unknown>
   } = {},
@@ -212,6 +212,7 @@ function windowsPc(
       if (e.argv[0] === 'agy') {
         if (!agy) throw new Error('agy: not found')
         agy.calls += 1
+        agy.env = e.init?.env
         return { value: { exitCode: 0, stdout: agy.stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
       }
       if (!live) throw new Error(`${e.argv[0]}: not found`)
@@ -445,6 +446,8 @@ describe('the band', () => {
     await clock.advance(60_000)
     await clock.settle()
     expect(agy.calls).toBe(1)
+    // agy의 자동 업데이트 프로세스는 창을 숨기지 않아 깜빡이므로, 띠가 묻는 agy에서는 끈다
+    expect(agy.env).toEqual({ AGY_CLI_DISABLE_AUTO_UPDATE: 'true' })
   })
 
   test('without agy there is no Gemini row', async ($, on) => {
