@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-TTF = ROOT / "pocket-pet" / "desktop" / "fonts" / "neodgm.ttf"
+TTF = ROOT / "tools" / "fonts" / "neodgm.ttf"
 HOOKS = ROOT / "usage-band" / "hooks"
 OUT = HOOKS / "neodgm-glyphs.ts"
 SOURCES = ["register.tsx", "panel.ts", "format.ts", "codex.ts", "claude-cache.ts"]
