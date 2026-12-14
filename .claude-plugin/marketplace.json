@@ -12,12 +12,6 @@
       "source": "./usage-band",
       "description": "프롬프트 위에 Claude(5시간·주간·Fable 등 모델별 주간)·Codex·Gemini 사용량 게이지",
       "version": "0.7.3"
-    },
-    {
-      "name": "pocket-pet",
-      "source": "./pocket-pet",
-      "description": "바탕화면에 사는 픽셀 펫 클로: Claude 상태에 반응하고 마우스로 끌어 옮김",
-      "version": "0.6.2"
     }
   ]
 }

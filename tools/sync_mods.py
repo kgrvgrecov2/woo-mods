@@ -6,16 +6,14 @@
 # 그래서 고칠 때마다 캐시에 복사하고, 레지스트리를 바꿔 앱이 다시 불러오게 하는 것이 가장 빠른 길이다.
 #
 #   python tools/sync_mods.py                 모든 mod 동기화
-#   python tools/sync_mods.py pocket-pet      한 mod만
+#   python tools/sync_mods.py usage-band      한 mod만
 #   (Claude Code 훅) stdin 으로 도구 입력 JSON을 받으면, 고친 파일이 mod 안일 때만 그 mod를 동기화한다
 
 import datetime
 import json
 import os
 import shutil
-import subprocess
 import sys
-import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # C:\dev\개발용\mods
 MARKET = os.path.join(ROOT, '.claude-plugin', 'marketplace.json')
@@ -53,7 +51,7 @@ def same_file(a, b):
 
 def mirror(src, target):
     """src를 target에 그대로 맞춘다. 폴더를 통째로 지우지 않고 파일 하나씩: 바뀐 파일만 쓰고, 없어진 파일만 지운다.
-    떠 있는 클로가 캐시 안의 글꼴 파일을 잡고 있어도 망가지지 않게(통째로 지우면 중간에 멈춰 반쯤 빈 캐시가 남는다).
+    세션이 캐시 안 파일을 잡고 있어도 망가지지 않게(통째로 지우면 중간에 멈춰 반쯤 빈 캐시가 남는다).
     못 쓴 파일 목록을 돌려준다"""
     ignored = SKIP(src, os.listdir(src))  # 맨 위에서 거르는 이름(.git 등)
     failed = []
@@ -146,38 +144,6 @@ def update_registry(market, done):
     os.replace(tmp, REGISTRY)
 
 
-def stop_pet():
-    """떠 있는 바탕화면 클로를 끈다. 다시 띄울 때 쓸 pythonw 경로를 돌려준다(안 떠 있었으면 None).
-    PowerShell은 끄기만 한다(아무것도 띄우지 않으니 출력을 받아도 안전하다)"""
-    if sys.platform != 'win32':
-        return None
-    stop = ("Get-CimInstance Win32_Process -Filter \"Name='pythonw.exe'\" | "
-            "Where-Object { $_.CommandLine -like '*clo_pet.pyw*' } | "
-            "ForEach-Object { $_.ExecutablePath; Stop-Process -Id $_.ProcessId -Force }")
-    r = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', stop],
-                       stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
-    exes = [line.strip() for line in (r.stdout or '').splitlines() if line.strip()]
-    if exes:
-        time.sleep(0.6)  # 하나만 뜨게 잡아 두는 포트와 글꼴 파일이 풀릴 때까지
-    return exes[0] if exes else None
-
-
-def start_pet(exe, target):
-    """새 클로를 완전히 떼어서 띄운다. 이 프로세스의 출력 파이프를 물려받으면 동기화가 클로가 꺼질 때까지 멈추고,
-    훅의 작업 개체에 묶이면 훅이 끝날 때 같이 꺼진다. 작업 폴더는 캐시 밖(홈)으로: 캐시 폴더를 붙잡지 않게"""
-    script = os.path.join(target, 'desktop', 'clo_pet.pyw')
-    detached = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
-    breakaway = 0x01000000  # CREATE_BREAKAWAY_FROM_JOB: 훅이 끝나도 살아 있게
-    for flags in (detached | breakaway, detached):  # 작업 개체가 떼어 내기를 막으면 그냥 띄운다
-        try:
-            subprocess.Popen([exe, script], cwd=os.path.expanduser('~'), creationflags=flags, close_fds=True,
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return True
-        except OSError:
-            continue
-    return False
-
-
 def changed_plugin_from_hook(plugins):
     """훅으로 불렸으면 (고친 파일이 속한 mod 이름, mod 안의 상대 경로), 아니면 None.
     mod 밖 파일이면 ('', '')"""
@@ -212,22 +178,13 @@ def main():
     for name in names:
         if name not in plugins:
             raise SystemExit(f'모르는 mod: {name} (있는 것: {", ".join(plugins)})')
-    # 바탕화면 클로는 그 프로그램(desktop/)이 바뀌었을 때만 다시 띄운다. 직접 실행하면 늘 다시 띄운다.
-    # 캐시를 맞추기 전에 끈다: 떠 있는 클로가 캐시 안 파일(글꼴)을 잡고 있으면 그 파일을 새로 쓸 수 없다
-    wants_pet = 'pocket-pet' in names and (not hooked or hooked[1].startswith('desktop' + os.sep))
-    pet_exe = stop_pet() if wants_pet else None
     done = {}
-    try:
-        for name in names:
-            done[name] = copy_into_cache(market, name, plugins[name])
-        update_registry(market, done)
-    finally:
-        # 동기화가 실패해도 꺼 둔 클로는 다시 띄운다(새 복사본이 있으면 그것으로, 없으면 지금 등록된 것으로)
-        pet = bool(pet_exe) and start_pet(pet_exe, done['pocket-pet'][0] if 'pocket-pet' in done else
-                                          load(REGISTRY)['plugins'][f'pocket-pet@{market}'][0]['installPath'])
+    for name in names:
+        done[name] = copy_into_cache(market, name, plugins[name])
+    update_registry(market, done)
     for name, (target, version, live) in done.items():
         print(f'{name} {version} -> {target}' + (f' (+ 세션이 쓰는 옛 버전 폴더 {live}개에도)' if live else ''))
-    print('데스크톱 앱이 열린 Code 세션에 다시 불러오기를 보냈어요' + (' · 클로를 새 코드로 다시 띄웠어요' if pet else ''))
+    print('데스크톱 앱이 열린 Code 세션에 다시 불러오기를 보냈어요')
 
 
 if __name__ == '__main__':

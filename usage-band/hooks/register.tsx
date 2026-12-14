@@ -552,7 +552,7 @@ export const register: Register = (on, options) => {
       )
     }
 
-    // 다른 mod(예: pocket-pet)가 띠에 그린 것도 함께 보이도록 아래에 붙인다
+    // 다른 mod가 띠에 그린 것도 함께 보이도록 아래에 붙인다
     const below = await next(e)
     return (
       <Box flexDirection="column" rowGap={0}>

@@ -21,7 +21,6 @@ jobs:
           claude --version
           claude plugin validate .
           claude plugin validate ./usage-band
-          claude plugin validate ./pocket-pet
       - name: Versions in marketplace match plugin manifests
         run: |
           python3 - <<'EOF'
@@ -38,6 +37,5 @@ jobs:
       - name: Mod tests
         run: |
           claude plugin test ./usage-band
-          claude plugin test ./pocket-pet
       - name: Python syntax
-        run: python3 -m py_compile tools/sync_mods.py tools/make_glyphs.py pocket-pet/desktop/clo_pet.pyw pocket-pet/tools/make-frames.py
+        run: python3 -m py_compile tools/sync_mods.py tools/make_glyphs.py
